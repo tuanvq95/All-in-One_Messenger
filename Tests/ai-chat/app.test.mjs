@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { JSDOM } from 'jsdom';
 
 const HTML = readFileSync(new URL('../../Assets/AiChat/index.html', import.meta.url), 'utf8').replace(/<script.*?<\/script>/s, '');
@@ -12,6 +12,8 @@ let count = 0;
 
 /** Opens the page like the app does. `stored` is what an earlier visit left in localStorage. */
 async function openPage(stored = {}) {
+    mock.timers.reset();
+    mock.timers.enable({ apis: ['setTimeout'] });
     const { window } = new JSDOM(HTML, { url: 'https://ai-chat.example/index.html' });
     for (const [key, value] of Object.entries(stored)) window.localStorage.setItem(key, value);
     window.chrome = { webview };
@@ -30,6 +32,7 @@ async function openPage(stored = {}) {
         posts: (type) => webview.posts.filter((p) => p.type === type),
         receive: (message) => webview.handler({ data: message }),
         click: (node) => node.click(),
+        wait: (ms) => mock.timers.tick(ms),
         button: (text) => [...window.document.querySelectorAll('button')].find((b) => b.textContent === text && !b.hidden),
         type: (text) => { $('input').value = text; $('input').dispatchEvent(new window.Event('input')); },
         press: (options) => $('input').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true, ...options })),
@@ -56,6 +59,7 @@ async function openChat(sessionId, data) {
     page.receive(config);
     page.receive(view(sessionId, data));
     page.receive(connection('ok'));
+    page.wait(1000); // a request can be answered once there was time to read it
     return page;
 }
 
@@ -327,6 +331,42 @@ test('stop is only there while a turn runs', async () => {
     assert.deepEqual(page.posts('send').map((p) => p.text), ['/stop']);
 });
 
+const asks = (approvalId, detail = approvalId) => view('a', { approvals: [{ approvalId, sessionId: 'a', detail }] });
+
+test('a request that takes the place of another one cannot be answered by the same click', async () => {
+    const page = await openChat('a', { approvals: [{ approvalId: 'q1', sessionId: 'a', detail: 'pytest tests' }] });
+    page.$('approval-detail').scrollTop = 50;
+    page.receive(asks('q2', 'rm -rf build'));
+    page.click(page.$('approve'));
+    page.click(page.$('deny'));
+    assert.deepEqual(page.posts('send'), []);
+    assert.equal(page.$('approval-detail').scrollTop, 0);
+
+    page.receive(asks('q2', 'rm -rf build'));
+    page.wait(1000);
+    page.click(page.$('approve'));
+    assert.deepEqual(page.posts('send').map((p) => p.approvalId), ['q2']);
+});
+
+test('a typed answer does not go to a request that came while typing', async () => {
+    const page = await openChat('a', { approvals: [{ approvalId: 'q1', sessionId: 'a', detail: 'pytest tests' }] });
+    page.type('/o');
+    page.receive(asks('q2'));
+    page.type('/ok');
+    page.press();
+    page.wait(1000);
+    page.press();
+    assert.deepEqual(page.posts('send'), []);
+    assert.equal(page.$('input').value, '/ok');
+    assert.match(page.$('overflow').textContent, /vừa thay đổi/);
+
+    page.press({ repeat: true }); // the key is still down
+    assert.deepEqual(page.posts('send'), []);
+    page.press();
+    assert.deepEqual(page.posts('send').map((p) => p.approvalId), ['q2']);
+    assert.equal(page.$('overflow').textContent, '');
+});
+
 test('/ok answers the request that is shown', async () => {
     const page = await openChat('a', { approvals: [{ approvalId: 'q1', sessionId: 'a', detail: 'pytest tests' }] });
     page.type('/ok');
@@ -414,6 +454,20 @@ test('a complete command is sent with one Enter', async () => {
     page.type('/help');
     page.press();
     assert.deepEqual(page.posts('send').map((p) => p.text), ['/help']);
+});
+
+test('Enter uses the highlighted command, also when the text is a command itself', async () => {
+    const samples = [{ name: '/review', description: '' }, { name: '/review-pr', description: '' }];
+    const page = await openChat('a', { samples });
+    page.type('/review');
+    page.press({ key: 'ArrowDown' });
+    page.press();
+    assert.equal(page.$('input').value, '/review-pr ');
+    assert.deepEqual(page.posts('send'), []);
+
+    page.type('/mod');
+    page.type('/mode');
+    assert.equal(page.window.document.querySelector('[aria-selected="true"]').dataset.name, '/mode');
 });
 
 test('a command is picked with the mouse', async () => {

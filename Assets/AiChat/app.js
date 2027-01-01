@@ -6,6 +6,7 @@ import * as store from './storage.js';
 
 const MAX_TEXT_LENGTH = 45_000; // a cell of the sheet, see Config.js in remote-ai-cli
 const ANSWER = /^\/(ok|no)(\s|$)/;
+const TIME_TO_READ = 800; // ms before a request that has just appeared can be answered
 const PROVIDERS = { claude: 'Claude', codex: 'Codex' };
 const STATUS_TEXT = {
     SENDING: 'Đang gửi...',
@@ -19,8 +20,13 @@ let state = initialState();
 let isOpened = false; // the app has been asked for a session
 let showsClosed = false;
 let suggestions = [];
+let suggestedFor = ''; // the text they belong to
 let picked = 0; // index in suggestions
 let isListClosed = false; // by the user, until the text changes
+let drawnApproval = ''; // id of the request on the card
+let isApprovalNew = false; // appeared only just now
+let typedFor = null; // id of the request that was shown when the "/" was typed
+let hasApprovalChanged = false; // since then
 
 // ── Changes ─────────────────────────────────────────────────────────────────
 
@@ -108,15 +114,30 @@ const couldNotBeCreated = () => state.commands.some((c) => createsSession(c) && 
 function canSend() {
     const text = $('input').value.trim();
     if (!text || text.length > MAX_TEXT_LENGTH || !state.configured || !state.loaded) return false;
-    if (ANSWER.test(text) && pendingApproval(state)?.locked) return false;
+    if (ANSWER.test(text) && (isApprovalNew || pendingApproval(state)?.locked)) return false;
     if (state.sessionId) return currentSession()?.status !== 'CLOSED' && !couldNotBeCreated();
     return $('new-project').value !== '' && !state.sending.some((s) => s.commandId === state.newChatId && s.status === 'SENDING');
+}
+
+const approvalShown = () => pendingApproval(state)?.approvalId ?? '';
+
+function noteTypedCommand() {
+    hasApprovalChanged = false;
+    if (!$('input').value.trimStart().startsWith('/')) typedFor = null;
+    else typedFor ??= approvalShown();
 }
 
 function submitInput() {
     if (!canSend()) return;
     const text = $('input').value.trim();
+    if (ANSWER.test(text) && typedFor !== approvalShown()) {
+        typedFor = approvalShown();
+        hasApprovalChanged = true;
+        renderComposer();
+        return;
+    }
     $('input').value = '';
+    noteTypedCommand();
     store.saveDraft(state.sessionId, '');
     send(text);
     fitInput();
@@ -128,9 +149,13 @@ function updateSuggestions() {
     const text = $('input').value;
     const samples = state.samples.map(({ name, description }) => ({ name, description }));
     const found = isListClosed ? [] : suggest(text, samples, state.sessionId ? undefined : []);
-    if (JSON.stringify(found) === JSON.stringify(suggestions)) return;
+    const isSameText = text === suggestedFor;
+    suggestedFor = text;
+    if (JSON.stringify(found) === JSON.stringify(suggestions)) {
+        if (!isSameText) pickExact(text);
+        return;
+    }
     suggestions = found;
-    picked = 0;
     $('suggestions').replaceChildren(...found.map(({ name, description }, index) => {
         const option = element('div', 'suggestion');
         option.id = `suggestion-${index}`;
@@ -139,6 +164,11 @@ function updateSuggestions() {
         option.append(element('span', 'suggestion-name', name), element('span', 'suggestion-description', description));
         return option;
     }));
+    pickExact(text);
+}
+
+function pickExact(text) {
+    picked = Math.max(0, suggestions.findIndex((s) => s.name === text));
     renderPicked();
 }
 
@@ -173,7 +203,7 @@ function useKeyInList(key) {
         renderPicked();
     } else if (key === 'Escape') {
         closeSuggestions();
-    } else if (key === 'Tab' || (key === 'Enter' && !suggestions.some((s) => s.name === $('input').value))) {
+    } else if (key === 'Tab' || (key === 'Enter' && suggestions[picked].name !== $('input').value)) {
         pick(suggestions[picked].name);
     } else {
         return false;
@@ -422,11 +452,23 @@ function renderApproval() {
     const approval = state.configured ? pendingApproval(state) : null;
     $('approval').hidden = !approval;
     if (!approval) return;
-    if ($('approval-detail').textContent !== approval.detail) $('approval-detail').textContent = approval.detail;
+    if (approval.approvalId !== drawnApproval) {
+        // A click or Enter meant for the request before this one must not answer it
+        drawnApproval = approval.approvalId;
+        isApprovalNew = true;
+        setTimeout(() => {
+            if (drawnApproval !== approval.approvalId) return;
+            isApprovalNew = false;
+            renderApproval();
+            renderComposer();
+        }, TIME_TO_READ);
+        $('approval-detail').textContent = approval.detail;
+        $('approval-detail').scrollTop = 0;
+    }
     $('approval-status').textContent = approval.locked ? 'Đã gửi, chờ máy A xử lý.' : approval.error;
     $('approval-status').className = approval.locked ? '' : 'problem';
-    $('approve').disabled = approval.locked;
-    $('deny').disabled = approval.locked;
+    $('approve').disabled = approval.locked || isApprovalNew;
+    $('deny').disabled = approval.locked || isApprovalNew;
 }
 
 function renderNotice() {
@@ -470,7 +512,8 @@ function renderComposer() {
     $('stop-text').textContent = stopState(state) === 'stopping' ? 'Đang dừng...' : 'Dừng';
 
     const extra = $('input').value.trim().length - MAX_TEXT_LENGTH;
-    $('overflow').textContent = extra > 0 ? `Tin dài quá ${extra.toLocaleString('vi')} ký tự` : '';
+    $('overflow').textContent = extra > 0 ? `Tin dài quá ${extra.toLocaleString('vi')} ký tự`
+        : hasApprovalChanged ? 'Yêu cầu chờ duyệt vừa thay đổi. Xem lại rồi gửi lần nữa.' : '';
 }
 
 function fitInput() {
@@ -485,6 +528,8 @@ function fitInput() {
 function loadDraft() {
     $('input').value = store.loadDraft(state.sessionId);
     isListClosed = true; // only typing opens it
+    typedFor = null;
+    noteTypedCommand();
     fitInput();
 }
 
@@ -514,7 +559,7 @@ $('send').addEventListener('click', () => { submitInput(); $('input').focus(); }
 $('approve').addEventListener('click', () => answer('/ok'));
 $('deny').addEventListener('click', () => answer('/no'));
 $('stop').addEventListener('click', stop);
-$('input').addEventListener('input', () => { isListClosed = false; store.saveDraft(state.sessionId, $('input').value); fitInput(); });
+$('input').addEventListener('input', () => { isListClosed = false; noteTypedCommand(); store.saveDraft(state.sessionId, $('input').value); fitInput(); });
 $('input').addEventListener('keydown', (event) => {
     // While a Vietnamese or Japanese word is being composed, Enter only confirms the word
     if (event.isComposing || event.keyCode === 229) return;
@@ -522,7 +567,7 @@ $('input').addEventListener('keydown', (event) => {
         event.preventDefault();
     } else if (event.key === 'Enter' && !event.shiftKey) {
         event.preventDefault();
-        submitInput();
+        if (!event.repeat) submitInput();
     }
 });
 $('input').addEventListener('blur', closeSuggestions);

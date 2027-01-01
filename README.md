@@ -122,7 +122,7 @@ Trong cuộc chat:
 - **Duyệt và dừng**: khi máy A xin phép làm gì, thẻ duyệt hiện phía trên ô nhập với nút **Đồng ý** và **Từ chối**. Nút **Dừng** ngắt lượt đang chạy.
 - **Lệnh**: gõ `/` để chọn lệnh hệ thống hoặc lệnh mẫu. Nút **Model** và ô **Chế độ** đổi model và mức quyền trong giới hạn của máy A.
 - **Thông báo**: bật chuông ở dòng Claude để được báo khi có phản hồi mới hoặc cần duyệt. Thông báo không kèm nội dung chat. Trang vẫn tự đóng sau 10 phút không dùng vì app tự theo dõi.
-- **Số lần gọi Google**: app chỉ hỏi Web App khi có lệnh đang chờ hoặc đang chạy. Không có việc gì thì không gửi.
+- **Số lần gọi Google**: app hỏi Web App một lần khi mở tab, đổi cuộc chat, quay lại cửa sổ hoặc nhấn làm mới. Nếu bật chuông, app hỏi thêm một lần lúc khởi động. Ngoài ra app chỉ hỏi khi có lệnh đang chờ hoặc đang chạy.
 
 ---
 

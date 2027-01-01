@@ -529,6 +529,55 @@ public class RemoteAiServiceTests
         Assert.Equal([RemoteAiNotice.ApprovalNeeded], w.Notices);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_first_look_in_the_background_survives_a_change(bool reconnect)
+    {
+        var w = new World { Hold = true };
+        w.Service.NotificationsEnabled = true;
+        if (reconnect) w.Service.Reconnect();
+        else w.Service.ResetPage(); // the bell also closes the page
+        w.Hold = false;
+        w.Answer = () => View(1) with { Approvals = [new("q1", "a", "x")] };
+        w.Release(0, View(1)); // thrown away
+        await Task.Yield();
+        w.Advance(TimeSpan.FromHours(1));
+        Assert.Equal([("", 0L), ("", 0L)], w.Views);
+        Assert.Equal([RemoteAiNotice.ApprovalNeeded], w.Notices);
+    }
+
+    [Fact]
+    public async Task A_chat_opened_while_hidden_does_not_get_the_answer_for_the_one_before()
+    {
+        var w = new World { Hold = true };
+        w.Service.SetTabVisible(true);
+        var open = w.Service.OpenSessionAsync("x");
+        w.Service.SetTabVisible(false);
+        await w.Service.OpenSessionAsync("y");
+        w.Service.SetTabVisible(true);
+        w.Hold = false;
+        w.Release(0, View(1));
+        await open;
+        Assert.Equal([("x", 0L), ("y", 0L)], w.Views);
+        Assert.Equal(["y"], w.Of("view").Select(m => m.GetProperty("sessionId").GetString()));
+    }
+
+    [Fact]
+    public async Task A_command_answered_by_the_web_app_asks_nothing_while_hidden()
+    {
+        var w = await new World().OpenedAsync();
+        var slow = new TaskCompletionSource<SubmitResult>();
+        w.Accept = _ => slow.Task;
+        var send = w.Service.SendAsync(Hello());
+        w.Service.SetTabVisible(false);
+        slow.SetResult(new SubmitResult { CommandId = "cmd-00000001", SessionId = "a", Status = "DONE" });
+        await send;
+        Assert.Single(w.Views);
+        w.Service.SetTabVisible(true);
+        Assert.Equal(2, w.Views.Count);
+    }
+
     [Fact]
     public async Task A_page_opened_while_hidden_asks_when_it_is_shown()
     {

@@ -93,9 +93,9 @@ public class RemoteAiService(Func<IRemoteAiClient?> connect, Func<DateTimeOffset
 
         _since = 0;
         _lastChange = _now();
+        DropRequest();
         if (!_tabVisible) return Task.CompletedTask; // asks when it is shown
 
-        DropRequest();
         return RunAsync(again: true);
     }
 
@@ -166,9 +166,11 @@ public class RemoteAiService(Func<IRemoteAiClient?> connect, Func<DateTimeOffset
     /// </summary>
     private void WatchInBackground()
     {
-        if (_notificationsEnabled && !_tabVisible && _rev == 0) _ = RunAsync(again: false);
+        if (NeedsFirstLook) _ = RunAsync(again: false);
         else Schedule();
     }
+
+    private bool NeedsFirstLook => _notificationsEnabled && !_tabVisible && _rev == 0;
 
     /// <summary>
     /// Send a command after the ones before it. The result goes to the page as a message.
@@ -202,7 +204,7 @@ public class RemoteAiService(Func<IRemoteAiClient?> connect, Func<DateTimeOffset
 
         if (result.Status is "DONE" or "FAILED")
         {
-            if (_pageReady) _ = RunAsync(again: true); // answered by the Web App itself, e.g. /help
+            if (IsPageShown) _ = RunAsync(again: true); // answered by the Web App itself, e.g. /help
         }
         else
         {
@@ -220,6 +222,7 @@ public class RemoteAiService(Func<IRemoteAiClient?> connect, Func<DateTimeOffset
     private void DropRequest()
     {
         _version++;
+        _askingForPage = false;
         _request.Cancel();
     }
 
@@ -244,7 +247,9 @@ public class RemoteAiService(Func<IRemoteAiClient?> connect, Func<DateTimeOffset
             do
             {
                 _runAgain = false;
+                int version = _version;
                 await AskAsync();
+                if (version != _version) _runAgain |= NeedsFirstLook; // nobody else would ask again
             } while (_runAgain);
         }
         finally
