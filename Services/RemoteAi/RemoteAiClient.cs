@@ -34,6 +34,7 @@ public class RemoteAiException(RemoteAiError kind, string message) : Exception(m
 public class RemoteAiClient(HttpClient http, Uri url, string token, Func<TimeSpan, CancellationToken, Task>? delay = null)
 {
     private const int MaxSubmitAttempts = 3;
+    private const int MaxRedirects = 5;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -42,6 +43,11 @@ public class RemoteAiClient(HttpClient http, Uri url, string token, Func<TimeSpa
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
+
+    /// <summary>
+    /// Redirects are followed by this class: HttpClient would repeat the body, with the token, after a 307 or 308.
+    /// </summary>
+    public static HttpClient CreateHttp() => new(new SocketsHttpHandler { AllowAutoRedirect = false });
 
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
 
@@ -101,12 +107,27 @@ public class RemoteAiClient(HttpClient http, Uri url, string token, Func<TimeSpa
         try
         {
             using var content = new StringContent(body, Encoding.UTF8, "application/json");
-            using var response = await http.PostAsync(url, content, timeout.Token);
+            var response = await http.PostAsync(url, content, timeout.Token);
+            var address = url;
 
-            if (response.StatusCode is HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError)
-                throw new RemoteAiException(RemoteAiError.Network, $"Google answered {(int)response.StatusCode}.");
+            // Apps Script answers with a redirect to the page that holds the result
+            for (int hops = 0; response.StatusCode is HttpStatusCode.Found or HttpStatusCode.SeeOther or HttpStatusCode.Moved; hops++)
+            {
+                var target = response.Headers.Location is { } location ? new Uri(address, location) : null;
+                response.Dispose();
+                if (target?.Scheme != Uri.UriSchemeHttps || hops == MaxRedirects) return string.Empty;
 
-            return await response.Content.ReadAsStringAsync(timeout.Token);
+                address = target;
+                response = await http.GetAsync(address, timeout.Token);
+            }
+
+            using (response)
+            {
+                if (response.StatusCode is HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError)
+                    throw new RemoteAiException(RemoteAiError.Network, $"Google answered {(int)response.StatusCode}.");
+
+                return await response.Content.ReadAsStringAsync(timeout.Token);
+            }
         }
         catch (HttpRequestException ex)
         {

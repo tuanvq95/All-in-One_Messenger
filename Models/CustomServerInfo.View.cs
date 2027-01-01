@@ -36,9 +36,9 @@ public partial class CustomServerInfo
     public Visibility GetEditVisibility(string id)
         => id == AppConst.TabClaude ? Visibility.Visible : GetCustomVisibility(id);
 
-    /// <summary>The Claude tab has no URL.</summary>
-    public Visibility GetUrlVisibility(string url)
-        => string.IsNullOrEmpty(url) ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>The address of the Claude tab means nothing to the user.</summary>
+    public Visibility GetUrlVisibility(string id)
+        => id == AppConst.TabClaude ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>Visible only for built-in default servers.</summary>
     public Visibility GetDefaultVisibility(string id)

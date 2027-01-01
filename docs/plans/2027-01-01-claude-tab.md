@@ -241,7 +241,8 @@ Trước khi viết: dùng skill thiết kế giao diện có sẵn (`impeccable
 
 **Interfaces:** Tin trang gửi cho app: `{type:'ready'}`, `{type:'open', sessionId}`, `{type:'send', commandId, sessionId, newSession, text, approvalId}`, `{type:'refresh'}`, `{type:'openSettings'}`, `{type:'openLink', url}`. Tin `shortcut` chuyển cho `WebViewNotificationHelper` như các tab khác.
 
-- CSP trong `index.html`: `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:`
+- CSP trong `index.html`: `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'`
+- `ClaudePage` chặn điều hướng ra khỏi `ai-chat.example`; cửa sổ mới chỉ mở link `http`/`https` bằng trình duyệt ngoài.
 - `commandId` do trang sinh bằng `crypto.randomUUID()`; "Gửi lại" dùng lại đúng id cũ.
 - Nháp lưu `localStorage` theo từng cuộc chat; cuộc chat mở gần nhất cũng lưu.
 - Màu theo `prefers-color-scheme` (app đã đồng bộ sẵn qua `PreferredColorScheme`).

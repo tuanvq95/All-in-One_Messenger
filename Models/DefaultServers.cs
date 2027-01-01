@@ -32,6 +32,7 @@ public static class DefaultServers
             {
                 Id = AppConst.TabClaude,
                 Name = AppConst.AppIdClaude,
+                Url = AppConst.ClaudeUrl, // version 1.0.9 and older fail to start when a URL is not valid
                 IconName = AppConst.DefaultClaudeIcon,
                 Order = servers.Max(s => s.Order) + 1,
                 IsEnabled = false

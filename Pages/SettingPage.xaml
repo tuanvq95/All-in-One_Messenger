@@ -147,7 +147,7 @@
                                             <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontWeight="SemiBold" FontSize="13"/>
                                             <TextBlock Text="{x:Bind Url, Mode=OneWay}"
                                                        FontSize="12"
-                                                       Visibility="{x:Bind GetUrlVisibility(Url), Mode=OneWay}"
+                                                       Visibility="{x:Bind GetUrlVisibility(Id)}"
                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                        TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>

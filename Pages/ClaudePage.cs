@@ -11,14 +11,12 @@ namespace All_in_One_Messenger.Pages;
 /// </summary>
 public sealed partial class ClaudePage : WebViewPageBase
 {
-    private const string HostName = "ai-chat.example";
-
     private readonly Grid _host = new();
 
     protected override Panel WebViewHost => _host;
     protected override bool UsesSiteScripts => false;
     public override string AppId => AppConst.AppIdClaude;
-    public override Uri StartUri => new($"https://{HostName}/index.html");
+    public override Uri StartUri => new(AppConst.ClaudeUrl);
 
     public ClaudePage()
     {
@@ -28,7 +26,7 @@ public sealed partial class ClaudePage : WebViewPageBase
     protected override void OnCoreWebView2Ready(CoreWebView2 core)
     {
         core.SetVirtualHostNameToFolderMapping(
-            HostName,
+            AppConst.ClaudeHost,
             Path.Combine(AppContext.BaseDirectory, "Assets", "AiChat"),
             CoreWebView2HostResourceAccessKind.Deny);
     }

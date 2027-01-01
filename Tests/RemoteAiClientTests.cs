@@ -21,17 +21,26 @@ public class RemoteAiClientTests
     {
         public List<JsonElement> Bodies { get; } = [];
         public List<Uri> Urls { get; } = [];
+        public List<HttpMethod> Methods { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Urls.Add(request.RequestUri!);
-            Bodies.Add(JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)).RootElement);
+            Methods.Add(request.Method);
+            Bodies.Add(request.Content is null ? default : JsonDocument.Parse(await request.Content.ReadAsStringAsync(ct)).RootElement);
             return steps[Math.Min(Bodies.Count, steps.Length) - 1]();
         }
     }
 
     private static Func<HttpResponseMessage> Answer(string text, HttpStatusCode status = HttpStatusCode.OK) =>
         () => new HttpResponseMessage(status) { Content = new StringContent(text) };
+
+    private static Func<HttpResponseMessage> Redirect(HttpStatusCode status, string target) => () =>
+    {
+        var response = new HttpResponseMessage(status);
+        response.Headers.Location = new Uri(target);
+        return response;
+    };
 
     private static Func<HttpResponseMessage> Offline => () => throw new HttpRequestException("no network");
 
@@ -104,6 +113,60 @@ public class RemoteAiClientTests
     [InlineData("", HttpStatusCode.OK)]
     public async Task Html_answer_becomes_NotDeployed(string text, HttpStatusCode status) =>
         Assert.Equal(RemoteAiError.NotDeployed, (await Fails(new FakeServer(Answer(text, status)))).Kind);
+
+    [Fact]
+    public async Task The_answer_is_fetched_from_the_redirect_without_the_token()
+    {
+        var server = new FakeServer(
+            Redirect(HttpStatusCode.Found, "https://script.googleusercontent.com/macros/echo?k=1"),
+            Answer("""{"success":true,"rev":5}"""));
+
+        var view = await Connect(server).ViewAsync("", 0, default);
+
+        Assert.Equal(5, view.Rev);
+        Assert.Equal([HttpMethod.Post, HttpMethod.Get], server.Methods);
+        Assert.Equal("https://script.googleusercontent.com/macros/echo?k=1", server.Urls[1].ToString());
+        Assert.Equal(JsonValueKind.Undefined, server.Bodies[1].ValueKind);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TemporaryRedirect, "https://other.test/", 1)]
+    [InlineData(HttpStatusCode.PermanentRedirect, "https://other.test/", 1)]
+    [InlineData(HttpStatusCode.Found, "http://other.test/", 1)]
+    [InlineData(HttpStatusCode.Found, "https://script.google.com/loop", 6)]
+    public async Task Other_redirects_are_refused(HttpStatusCode status, string target, int requests)
+    {
+        var server = new FakeServer(Redirect(status, target));
+
+        Assert.Equal((RemoteAiError.NotDeployed, requests), ((await Fails(server)).Kind, server.Urls.Count));
+    }
+
+    [Fact]
+    public async Task The_http_client_never_repeats_a_request_on_its_own()
+    {
+        using var listener = new HttpListener();
+        int port = Random.Shared.Next(20000, 60000);
+        listener.Prefixes.Add($"http://localhost:{port}/");
+        listener.Start();
+        _ = Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                var context = await listener.GetContextAsync();
+                if (context.Request.Url!.AbsolutePath == "/")
+                {
+                    context.Response.StatusCode = 307;
+                    context.Response.RedirectLocation = $"http://localhost:{port}/other";
+                }
+                context.Response.Close();
+            }
+        });
+
+        using var http = RemoteAiClient.CreateHttp();
+        using var response = await http.PostAsync($"http://localhost:{port}/", new StringContent(Token));
+
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, response.StatusCode);
+    }
 
     [Fact]
     public async Task Unauthorized_is_reported() =>

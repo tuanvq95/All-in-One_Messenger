@@ -34,5 +34,7 @@ public static class AppConst
     public const string AssetZaloDark = "ms-appx:///Assets/zalo_dark.png";
     public const string AssetTeamsLight = "ms-appx:///Assets/teams_light.png";
     public const string AssetTeamsDark = "ms-appx:///Assets/teams_dark.png";
+    public const string ClaudeHost = "ai-chat.example"; // only exists inside the app
+    public const string ClaudeUrl = $"https://{ClaudeHost}/index.html";
     public const string DefaultClaudeIcon = "builtin:claude"; // see ServerIcon
 }

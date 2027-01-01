@@ -531,7 +531,7 @@ public sealed partial class SettingPage : Page
     }
 
     #region Connection to computer A
-    private static readonly HttpClient _remoteAiHttp = new();
+    private static readonly HttpClient _remoteAiHttp = RemoteAiClient.CreateHttp();
 
     private void LoadRemoteAiConnection()
     {

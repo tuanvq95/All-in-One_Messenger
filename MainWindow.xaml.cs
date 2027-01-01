@@ -133,7 +133,11 @@ public sealed partial class MainWindow : Window
 
         _idleTimer.Tick += (_, _) =>
         {
-            foreach (var page in GetPages()) page.UnloadIfIdle(IdleUnloadTime);
+            foreach (var page in GetPages())
+            {
+                page.ReloadIfPending();
+                page.UnloadIfIdle(IdleUnloadTime);
+            }
         };
         _idleTimer.Start();
     }
@@ -462,7 +466,7 @@ public sealed partial class MainWindow : Window
                 continue;
             }
 
-            if (switched) page.ReloadWithSettings();
+            if (switched) page.ApplyNotificationSwitch();
             else if (page.NotificationsEnabled) _ = page.LoadAsync();
 
             if (page.Visibility != Visibility.Visible) _ = page.EnterBackgroundAsync();

@@ -12,10 +12,11 @@ public static class WebViewNotificationHelper
     /// Inject the notification script, only for websites whose notifications are on.
     /// Call EnsureCoreWebView2Async after, BEFORE set the Source.
     /// Block the window.Notification API and send messages to WinUI.
+    /// Returns the id needed to remove the script again.
     /// </summary>
-    public static async Task InjectNotificationHookAsync(CoreWebView2 webView)
+    public static async Task<string> InjectNotificationHookAsync(CoreWebView2 webView)
     {
-        await webView.AddScriptToExecuteOnDocumentCreatedAsync(EmbeddedScript.Read("notifications.js"));
+        return await webView.AddScriptToExecuteOnDocumentCreatedAsync(EmbeddedScript.Read("notifications.js"));
     }
 
     /// <summary>
@@ -84,7 +85,7 @@ public static class WebViewNotificationHelper
     /// Automatically forward to NotificationService if the message is in the correct format.
     /// </summary>
     /// <param name="appId">For example: "Teams", "Messenger", "Zalo"</param>
-    public static void HandleWebMessage(string appId, string raw)
+    public static void HandleWebMessage(string appId, string raw, bool notificationsEnabled)
     {
         try
         {
@@ -93,6 +94,9 @@ public static class WebViewNotificationHelper
 
             if (!root.TryGetProperty("type", out var typeProp)) return;
             string msgType = typeProp.GetString() ?? string.Empty;
+
+            // A page that was open when the switch was turned off still has the script
+            if (!notificationsEnabled && (msgType is "badge" or "notification")) return;
 
             if (msgType == "badge")
             {

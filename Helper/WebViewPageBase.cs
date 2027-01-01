@@ -19,6 +19,8 @@ public abstract class WebViewPageBase : Page
     private TaskCompletionSource? _firstNavigation;
     private bool _isReady = false;
     private int _activeDownloads = 0;
+    private string? _notificationScriptId;
+    private bool _reloadPending = false;
     private DateTime _lastUsedAt = DateTime.UtcNow;
 
     public bool IsReady => _isReady;
@@ -84,6 +86,8 @@ public abstract class WebViewPageBase : Page
         _webView = null;
         _isReady = false;
         _activeDownloads = 0;
+        _notificationScriptId = null;
+        _reloadPending = false;
         _firstNavigation?.TrySetResult();
         _firstNavigation = null;
 
@@ -100,12 +104,63 @@ public abstract class WebViewPageBase : Page
     }
 
     /// <summary>
-    /// Apply a changed notification switch: scripts already in the page can only be removed by loading it again.
+    /// Apply a changed NotificationsEnabled. Never interrupts a call, media playback or a download.
     /// </summary>
-    public void ReloadWithSettings()
+    public void ApplyNotificationSwitch()
+    {
+        if (_webView?.CoreWebView2 is not { } core || !_isReady)
+        {
+            ReloadWithSettings(); // nothing to lose yet
+        }
+        else if (!UsesSiteScripts)
+        {
+            return;
+        }
+        else if (!NotificationsEnabled)
+        {
+            // The page can stay open: messages of the script are ignored from now on
+            _reloadPending = false;
+            _ = StopNotificationsAsync(core);
+        }
+        else if (_notificationScriptId is null)
+        {
+            // The script only works when it runs before the scripts of the website
+            _reloadPending = true;
+            ReloadIfPending();
+        }
+    }
+
+    /// <summary>
+    /// Load the page again for a switch that could not be applied before. Call regularly.
+    /// </summary>
+    public void ReloadIfPending()
+    {
+        if (!_reloadPending || Visibility == Visibility.Visible) return;
+        if (_webView?.CoreWebView2 is { } core && IsBusy(core)) return;
+
+        ReloadWithSettings();
+    }
+
+    private void ReloadWithSettings()
     {
         Unload();
         if (Visibility == Visibility.Visible || NotificationsEnabled) _ = LoadAsync();
+    }
+
+    private async Task StopNotificationsAsync(CoreWebView2 core)
+    {
+        try
+        {
+            if (_notificationScriptId is { } id) core.RemoveScriptToExecuteOnDocumentCreated(id);
+            _notificationScriptId = null;
+            NotificationService.Instance.ClearBadge(AppId);
+
+            await WebViewNotificationHelper.ApplyPermissionsAsync(core, enabled: false);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[WebViewPageBase] StopNotifications:{AppId} error: {ex.Message}", ex);
+        }
     }
 
     /// <summary>
@@ -212,11 +267,8 @@ public abstract class WebViewPageBase : Page
 
             ConfigureWebView(core, webView);
 
-            // Changing the switch reloads the tab, so the value stays the same for this WebView
-            bool notificationsEnabled = UsesSiteScripts && NotificationsEnabled;
-
             core.PermissionRequested += (s, a) =>
-                WebViewNotificationHelper.HandlePermissionRequest(a, notificationsEnabled);
+                WebViewNotificationHelper.HandlePermissionRequest(a, SiteNotificationsEnabled);
 
             core.WebMessageReceived += (s, e) =>
             {
@@ -229,12 +281,14 @@ public abstract class WebViewPageBase : Page
             core.DownloadStarting += (s, e) => TrackDownload(webView, e.DownloadOperation);
 
             await WebViewShortcutHelper.InjectAsync(core);
-            if (notificationsEnabled)
-                await WebViewNotificationHelper.InjectNotificationHookAsync(core);
-            else
-                core.NotificationReceived += (s, e) => e.Handled = true; // keep Edge from showing its own
+            if (SiteNotificationsEnabled)
+            {
+                var scriptId = await WebViewNotificationHelper.InjectNotificationHookAsync(core);
+                if (_webView != webView) return;
+                _notificationScriptId = scriptId;
+            }
 
-            await WebViewNotificationHelper.ApplyPermissionsAsync(core, notificationsEnabled);
+            await BlockBrowserNotificationsAsync(core);
             if (_webView != webView) return;
 
             // Hook to page-specific setup (session detector, v.v.)
@@ -263,6 +317,23 @@ public abstract class WebViewPageBase : Page
         }
     }
 
+    /// <summary>
+    /// Keep Edge from showing its own notifications while the switch is off.
+    /// A WebView2 Runtime that is too old for this must not keep the website from opening.
+    /// </summary>
+    private async Task BlockBrowserNotificationsAsync(CoreWebView2 core)
+    {
+        try
+        {
+            core.NotificationReceived += (s, e) => e.Handled = !SiteNotificationsEnabled;
+            await WebViewNotificationHelper.ApplyPermissionsAsync(core, SiteNotificationsEnabled);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[WebViewPageBase] BlockBrowserNotifications:{AppId} error: {ex.Message}", ex);
+        }
+    }
+
     private void TrackDownload(WebView2 webView, CoreWebView2DownloadOperation download)
     {
         _activeDownloads++;
@@ -278,10 +349,12 @@ public abstract class WebViewPageBase : Page
     /// </summary>
     protected virtual bool UsesSiteScripts => true;
 
+    private bool SiteNotificationsEnabled => UsesSiteScripts && NotificationsEnabled;
+
     /// <summary>
     /// Called for every text message sent by the page.
     /// </summary>
-    protected virtual void OnWebMessage(string raw) => WebViewNotificationHelper.HandleWebMessage(AppId, raw);
+    protected virtual void OnWebMessage(string raw) => WebViewNotificationHelper.HandleWebMessage(AppId, raw, SiteNotificationsEnabled);
 
     /// <summary>
     /// Override to add page-specific logic (e.g., session detector, special configuration).
