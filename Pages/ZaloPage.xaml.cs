@@ -10,14 +10,13 @@ namespace All_in_One_Messenger.Pages;
 /// </summary>
 public sealed partial class ZaloPage : WebViewPageBase
 {
-    public override WebView2 WebView => ZaloWebView;
+    protected override Panel WebViewHost => HostGrid;
     public override string AppId => "Zalo";
     public override Uri StartUri => new("https://chat.zalo.me/");
 
     public ZaloPage()
     {
         InitializeComponent();
-        InitWebView();
     }
 
     protected override void OnCoreWebView2Ready(CoreWebView2 core)

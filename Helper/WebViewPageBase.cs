@@ -1,20 +1,46 @@
-﻿using Microsoft.UI.Xaml;
+﻿using All_in_One_Messenger.Services;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using System;
 using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Windows.Foundation;
 
 namespace All_in_One_Messenger.Helper;
 
 public abstract class WebViewPageBase : Page
 {
+    private static readonly TimeSpan SuspendDelay = TimeSpan.FromMilliseconds(500);
+
+    private WebView2? _webView;
+    private TaskCompletionSource? _firstNavigation;
     private bool _isReady = false;
+    private int _activeDownloads = 0;
+    private DateTime _lastUsedAt = DateTime.UtcNow;
+
     public bool IsReady => _isReady;
 
-    public abstract WebView2 WebView { get; }
+    /// <summary>
+    /// The live WebView, or null while the tab is not loaded.
+    /// </summary>
+    public WebView2? WebView => _webView;
+
+    /// <summary>
+    /// The panel the WebView is placed in. The WebView is created on demand because
+    /// a WebView2 control cannot be reused once it has been closed.
+    /// </summary>
+    protected abstract Panel WebViewHost { get; }
     public abstract string AppId { get; }
     public abstract Uri StartUri { get; }
+
+    /// <summary>True: stays loaded in the background to receive notifications. False: only loaded while in use.</summary>
+    public bool KeepRunning { get; set; } = true;
+
+    /// <summary>False when the user has hidden this tab from the menu.</summary>
+    public bool IsTabEnabled { get; set; } = true;
 
     private TypedEventHandler<object, WindowVisibilityChangedEventArgs>? _visibilityHandler;
 
@@ -24,19 +50,158 @@ public abstract class WebViewPageBase : Page
         Unloaded += OnUnloaded;
     }
 
+    #region Lifecycle
+    /// <summary>
+    /// Create the WebView if it is not loaded yet.
+    /// The returned task completes when the first navigation ends (successfully or not).
+    /// </summary>
+    public Task LoadAsync()
+    {
+        if (_webView is null || _firstNavigation is null)
+        {
+            _webView = new WebView2
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
+            };
+            _firstNavigation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _lastUsedAt = DateTime.UtcNow;
+
+            WebViewHost.Children.Insert(0, _webView);
+            InitWebView(_webView, _firstNavigation);
+        }
+
+        return _firstNavigation.Task;
+    }
+
+    /// <summary>
+    /// Close the WebView and its browser processes to release memory. The session stays on disk.
+    /// </summary>
+    public void Unload()
+    {
+        if (_webView is null) return;
+
+        _webView = null;
+        _isReady = false;
+        _activeDownloads = 0;
+        _firstNavigation?.TrySetResult();
+        _firstNavigation = null;
+
+        // Includes hidden popup WebViews that are still waiting for a redirect
+        foreach (var webView in WebViewHost.Children.OfType<WebView2>().ToList())
+        {
+            WebViewHost.Children.Remove(webView);
+            webView.Close();
+        }
+
+        // The browser process exits with its last WebView → the next load needs a new environment
+        WebViewProfileHelper.InvalidateProfile(AppId);
+        NotificationService.Instance.ClearBadge(AppId);
+    }
+
+    /// <summary>
+    /// Call after the tab becomes visible.
+    /// </summary>
+    public void OnShown()
+    {
+        _lastUsedAt = DateTime.UtcNow;
+        _ = LoadAsync();
+        WakeUp();
+    }
+
+    /// <summary>
+    /// Call after the tab is hidden, or when KeepRunning changes while it is hidden.
+    /// </summary>
+    public async Task EnterBackgroundAsync()
+    {
+        if (!_isReady || _webView?.CoreWebView2 is not { } core) return;
+
+        try
+        {
+            if (KeepRunning)
+            {
+                // Do not suspend: a suspended page stops its timers and can miss new messages.
+                // Low only trims memory, scripts keep running.
+                WakeUp();
+                core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+            }
+            else
+            {
+                // The WebView only becomes invisible some time after the page is collapsed;
+                // suspending before that always fails with ERROR_INVALID_STATE.
+                await Task.Delay(SuspendDelay);
+                if (_webView?.CoreWebView2 != core || KeepRunning || Visibility == Visibility.Visible) return;
+
+                if (!IsBusy(core) && !core.IsSuspended) await core.TrySuspendAsync();
+            }
+        }
+        catch (COMException)
+        {
+            // TrySuspendAsync fails with COMException (0x8007139F) when the WebView
+            // is mid-navigation or in an invalid state for suspension.
+            // This is expected and safe to ignore — suspend is a best-effort optimization.
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[WebViewPageBase] EnterBackground:{AppId} error: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Unload a tab that is not kept running and has not been used for the given time.
+    /// </summary>
+    public void UnloadIfIdle(TimeSpan idleTime)
+    {
+        if (_webView is null || KeepRunning) return;
+
+        if (Visibility == Visibility.Visible || (_webView.CoreWebView2 is { } core && IsBusy(core)))
+        {
+            _lastUsedAt = DateTime.UtcNow;
+            return;
+        }
+
+        if (DateTime.UtcNow - _lastUsedAt >= idleTime) Unload();
+    }
+
+    // A call, media playback or a download must not be interrupted
+    private bool IsBusy(CoreWebView2 core)
+    {
+        try { return _activeDownloads > 0 || core.IsDocumentPlayingAudio; }
+        catch (Exception) { return false; } // the browser process has crashed or exited
+    }
+
+    private void WakeUp()
+    {
+        if (_webView?.CoreWebView2 is not { } core) return;
+
+        try
+        {
+            if (core.IsSuspended) core.Resume();
+            core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[WebViewPageBase] WakeUp:{AppId} error: {ex.Message}", ex);
+        }
+    }
+    #endregion
+
     /// <summary>
     /// Handling the initialization of the webview.
     /// </summary>
-    protected async void InitWebView()
+    private async void InitWebView(WebView2 webView, TaskCompletionSource firstNavigation)
     {
         try
         {
             var env = await WebViewProfileHelper.GetOrCreateAsync(AppId);
-            await WebView.EnsureCoreWebView2Async(env);
+            if (_webView != webView) return; // unloaded while waiting
 
-            var core = WebView.CoreWebView2;
+            await webView.EnsureCoreWebView2Async(env);
+            if (_webView != webView) return;
 
-            ConfigureWebView(core, WebView);
+            var core = webView.CoreWebView2;
+
+            ConfigureWebView(core, webView);
 
             core.PermissionRequested += (s, a) =>
                 WebViewNotificationHelper.AllowNotificationPermission(s, a);
@@ -44,7 +209,10 @@ public abstract class WebViewPageBase : Page
             core.WebMessageReceived += (s, e) =>
                 WebViewNotificationHelper.HandleWebMessage(AppId, e);
 
+            core.DownloadStarting += (s, e) => TrackDownload(webView, e.DownloadOperation);
+
             await WebViewNotificationHelper.InjectNotificationHookAsync(core);
+            if (_webView != webView) return;
 
             // Hook to page-specific setup (session detector, v.v.)
             OnCoreWebView2Ready(core);
@@ -52,16 +220,34 @@ public abstract class WebViewPageBase : Page
             // Apply the app theme to the WebView immediately after initialization
             ApplyColorSchemeFromCurrentTheme();
 
+            core.NavigationCompleted += (s, e) =>
+            {
+                if (_isReady || _webView != webView) return;
 
+                _isReady = true;
+                firstNavigation.TrySetResult();
+                if (Visibility != Visibility.Visible) _ = EnterBackgroundAsync();
+            };
 
-            core.NavigationCompleted += (s, e) => { if (!_isReady) _isReady = true; };
-
-            WebView.Source = StartUri;
+            webView.Source = StartUri;
         }
         catch (Exception ex)
         {
+            if (_webView != webView) return; // closed during initialization
+
             AppLogger.Log($"[WebViewPageBase] InitWebView:{AppId} error: {ex.Message}", ex);
+            Unload(); // allow another attempt the next time the tab is opened
         }
+    }
+
+    private void TrackDownload(WebView2 webView, CoreWebView2DownloadOperation download)
+    {
+        _activeDownloads++;
+        download.StateChanged += (s, _) =>
+        {
+            if (s.State != CoreWebView2DownloadState.InProgress && _webView == webView && _activeDownloads > 0)
+                _activeDownloads--;
+        };
     }
 
     /// <summary>
@@ -193,13 +379,13 @@ public abstract class WebViewPageBase : Page
     /// </summary>
     private void ApplyColorSchemeFromCurrentTheme()
     {
-        if (WebView.CoreWebView2 is null)
+        if (WebView?.CoreWebView2 is not { } core)
             return;
 
         if (App.MainWindow?.Content is not FrameworkElement root)
             return;
 
-        WebView.CoreWebView2.Profile.PreferredColorScheme =
+        core.Profile.PreferredColorScheme =
             root.ActualTheme == ElementTheme.Dark
                 ? CoreWebView2PreferredColorScheme.Dark
                 : CoreWebView2PreferredColorScheme.Light;

@@ -8,6 +8,9 @@ public static class AppConst
     public const string ThemeLight = "Light";
     public const string ThemeSystem = "System";
 
+    // ── Startup ──────────────────────────────────────────────────────────────
+    public const string LastTabKey = "LastTab";
+
     // ── App IDs ──────────────────────────────────────────────────────────────
     public const string AppIdZalo = "Zalo";
     public const string AppIdTeams = "Teams";

@@ -46,6 +46,11 @@ public sealed partial class MainWindow : Window
     private bool _isTabHeld = false;
     private string _activeTab = string.Empty;
 
+    // ── Tab loading ──────────────────────────────────────────────────────────
+    private static readonly TimeSpan BackgroundLoadTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan IdleUnloadTime = TimeSpan.FromMinutes(10);
+    private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromMinutes(1) };
+
     public MainWindow()
     {
         InitializeComponent();
@@ -81,8 +86,9 @@ public sealed partial class MainWindow : Window
                 NavView.MenuItems.Add(tab.MenuItem);
             }
             else
-                AddCustomServerTab(server);
+                AddCustomServerTab(server, load: false);
         }
+        SetRunModes(servers);
 
         WebViewProfileHelper.CleanupUnusedProfiles(
             servers.Select(s => s.Id),
@@ -118,12 +124,17 @@ public sealed partial class MainWindow : Window
 
         NavView.Loaded += (_, _) => UpdateNavItemTooltips();
         SettingPage.OnServersReordered += (_, _) => RebuildCustomNavItems();
+
+        _idleTimer.Tick += (_, _) =>
+        {
+            foreach (var page in GetPages()) page.UnloadIfIdle(IdleUnloadTime);
+        };
+        _idleTimer.Start();
     }
 
     #region Events window load page
     /// <summary>
-    /// Find and load the necessary information to start.
-    /// Delay waiting for information to load.
+    /// Show the window right away with the last used tab, then load the other tabs in the background.
     /// </summary>
     /// <param name="sender"></param>
     /// <param name="e"></param>
@@ -131,19 +142,38 @@ public sealed partial class MainWindow : Window
     {
         ((FrameworkElement)Content).Loaded -= OnWindowLoaded;
 
-        // Wait until ALL WebViews finish their first navigation (up to 20s)
-        var deadline = DateTime.UtcNow.AddSeconds(20);
-        while (DateTime.UtcNow < deadline)
-        {
-            var (_, messenger) = GetWebViewInfo(AppConst.AppIdMessenger);
-            var (_, teams) = GetWebViewInfo(AppConst.AppIdTeams);
-            var (_, zalo) = GetWebViewInfo(AppConst.AppIdZalo);
-            if (messenger && teams && zalo) break;
-            await Task.Delay(100);
-        }
+        string? lastTab = AppSettings.Get(AppConst.LastTabKey);
+        var lastItem = NavView.MenuItems
+            .OfType<NavigationViewItem>()
+            .FirstOrDefault(i => i.Visibility == Visibility.Visible && i.Tag?.ToString() == lastTab);
+
+        if (lastItem is not null)
+            NavView.SelectedItem = lastItem;
+        else
+            WelcomeView.Visibility = Visibility.Visible;
 
         await HideSplashAsync();
-        WelcomeView.Visibility = Visibility.Visible;
+        await LoadBackgroundTabsAsync();
+    }
+
+    /// <summary>
+    /// Load the tabs that must keep running one by one, so they do not compete for CPU, disk and RAM.
+    /// </summary>
+    private async Task LoadBackgroundTabsAsync()
+    {
+        // The tab the user is looking at goes first
+        if (_tabs.TryGetValue(_activeTab, out var active) && active.Page is WebViewPageBase activePage)
+            await Task.WhenAny(activePage.LoadAsync(), Task.Delay(BackgroundLoadTimeout));
+
+        var tags = NavView.MenuItems.OfType<NavigationViewItem>().Select(i => i.Tag?.ToString() ?? string.Empty).ToList();
+        foreach (var tag in tags)
+        {
+            // Check again each time: the user may have removed, hidden or changed the tab meanwhile
+            if (!_tabs.TryGetValue(tag, out var entry) || entry.Page is not WebViewPageBase page) continue;
+            if (!page.IsTabEnabled || !page.KeepRunning || page.WebView is not null) continue;
+
+            await Task.WhenAny(page.LoadAsync(), Task.Delay(BackgroundLoadTimeout));
+        }
     }
 
     /// <summary>
@@ -157,7 +187,7 @@ public sealed partial class MainWindow : Window
         {
             From = 1,
             To = 0,
-            Duration = new Duration(TimeSpan.FromMilliseconds(1200)),
+            Duration = new Duration(TimeSpan.FromMilliseconds(250)),
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         };
         var storyboard = new Storyboard();
@@ -197,13 +227,21 @@ public sealed partial class MainWindow : Window
     /// </summary>
     /// <param name="appId"></param>
     /// <returns></returns>
-    private (WebView2? WebView, bool IsReady) GetWebViewInfo(string appId) => appId switch
+    private (WebView2? WebView, bool IsReady) GetWebViewInfo(string appId)
     {
-        AppConst.AppIdZalo => (ZaloPage.WebView, ZaloPage.IsReady),
-        AppConst.AppIdTeams => (TeamsPage.WebView, TeamsPage.IsReady),
-        AppConst.AppIdMessenger => (MessengerPage.WebView, MessengerPage.IsReady),
-        _ => _customPages.TryGetValue(appId, out var p) ? (p.WebView, p.IsReady) : (null, false)
+        var page = GetPage(appId);
+        return (page?.WebView, page?.IsReady ?? false);
+    }
+
+    private WebViewPageBase? GetPage(string appId) => appId switch
+    {
+        AppConst.AppIdZalo => ZaloPage,
+        AppConst.AppIdTeams => TeamsPage,
+        AppConst.AppIdMessenger => MessengerPage,
+        _ => _customPages.TryGetValue(appId, out var p) ? p : null
     };
+
+    private List<WebViewPageBase> GetPages() => _tabs.Values.Select(t => t.Page).OfType<WebViewPageBase>().ToList();
     #endregion
 
     #region Event screen operation
@@ -368,7 +406,7 @@ public sealed partial class MainWindow : Window
 
     #region Events on the menu
 
-    internal void AddCustomServerTab(CustomServerInfo info)
+    internal void AddCustomServerTab(CustomServerInfo info, bool load = true)
     {
         if (_tabs.ContainsKey(info.Id)) return;
 
@@ -383,12 +421,47 @@ public sealed partial class MainWindow : Window
             Content = info.Name,
             Tag = info.Id,
             Icon = BuildIcon(info),
+            Visibility = info.IsEnabled ? Visibility.Visible : Visibility.Collapsed,
         };
         NavView.MenuItems.Add(navItem);
         UpdateNavItemTooltips();
 
         _customPages[info.Id] = page;
         _tabs[info.Id] = (page, info.Id, null!);
+
+        if (load) _ = page.LoadAsync();
+    }
+
+    /// <summary>
+    /// Copy the run mode and the hidden state from the settings to the tabs.
+    /// </summary>
+    private void SetRunModes(IEnumerable<CustomServerInfo> servers)
+    {
+        foreach (var server in servers)
+        {
+            if (!_tabs.TryGetValue(server.Id, out var entry) || entry.Page is not WebViewPageBase page) continue;
+            page.IsTabEnabled = server.IsEnabled;
+            page.KeepRunning = server.KeepRunning;
+        }
+    }
+
+    /// <summary>
+    /// Apply changed settings immediately: close hidden tabs, load the ones that must keep running.
+    /// </summary>
+    internal void ApplyRunModes(IEnumerable<CustomServerInfo> servers)
+    {
+        SetRunModes(servers);
+        foreach (var page in GetPages())
+        {
+            if (!page.IsTabEnabled)
+            {
+                page.Unload();
+                continue;
+            }
+
+            if (page.KeepRunning) _ = page.LoadAsync();
+            if (page.Visibility != Visibility.Visible) _ = page.EnterBackgroundAsync();
+        }
     }
 
     internal void RemoveCustomServerTab(string id)
@@ -403,7 +476,8 @@ public sealed partial class MainWindow : Window
             _activeTab = string.Empty;
         }
 
-        // Remove page from visual tree
+        // Close the WebView, then remove page from visual tree
+        (entry.Page as WebViewPageBase)?.Unload();
         ContentGrid.Children.Remove((UIElement)entry.Page);
 
         // Remove NavItem
@@ -475,66 +549,36 @@ public sealed partial class MainWindow : Window
         if (WelcomeView.Visibility == Visibility.Visible)
             WelcomeView.Visibility = Visibility.Collapsed;
 
+        _activeTab = page;
+        if (!string.IsNullOrEmpty(page) && page != AppConst.TabSettings)
+            AppSettings.Set(AppConst.LastTabKey, page);
+
         var suspendTasks = new List<Task>();
         foreach (var (tag, (element, appId, _)) in _tabs)
         {
             if (tag == page)
             {
                 element.Visibility = Visibility.Visible;
-                await OnTabShown(appId);
+                OnTabShown(appId);
             }
             else if (element.Visibility == Visibility.Visible)
             {
                 element.Visibility = Visibility.Collapsed;
-                suspendTasks.Add(OnTabHidden(appId));
+                suspendTasks.Add(GetPage(appId)?.EnterBackgroundAsync() ?? Task.CompletedTask);
             }
         }
 
         await Task.WhenAll(suspendTasks);
-        _activeTab = page;
     }
 
-    private Task OnTabShown(string appId)
+    private void OnTabShown(string appId)
     {
         NotificationService.Instance.SetActiveTab(appId);
 
-        var (webView, isReady) = GetWebViewInfo(appId);
-        try
-        {
-            if (isReady && webView?.CoreWebView2 != null && webView.CoreWebView2.IsSuspended)
-                webView.CoreWebView2.Resume();
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Log($"MainWindow OnTabShown:{appId} error: {ex.Message}", ex);
-        }
+        GetPage(appId)?.OnShown();
 
         if (!string.IsNullOrEmpty(appId))
             NotificationService.Instance.ClearBadge(appId);
-
-        return Task.CompletedTask;
-    }
-
-    private async Task OnTabHidden(string appId)
-    {
-        try
-        {
-            var (webView, isReady) = GetWebViewInfo(appId);
-            if (webView?.CoreWebView2 != null && isReady && !webView.CoreWebView2.IsSuspended)
-            {
-                await webView.CoreWebView2.TrySuspendAsync();
-            }
-        }
-        catch (System.Runtime.InteropServices.COMException)
-        {
-            // TrySuspendAsync fails with COMException (0x8007139F) when the WebView
-            // is mid-navigation or in an invalid state for suspension.
-            // This is expected and safe to ignore — suspend is a best-effort optimization.
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Log($"MainWindow OnTabHidden:{appId} error: {ex.Message}", ex);
-        }
     }
 
     /// <summary>
@@ -593,6 +637,7 @@ public sealed partial class MainWindow : Window
 
         // Refresh tooltip shortcut number
         UpdateNavItemTooltips();
+        ApplyRunModes(servers);
     }
 
     private static IconElement BuildIcon(CustomServerInfo s)
