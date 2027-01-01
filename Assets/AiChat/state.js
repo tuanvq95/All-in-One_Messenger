@@ -106,6 +106,9 @@ function updateSending(state, commandId, changes) {
     return { ...state, sending: state.sending.map((s) => (s.commandId === commandId ? { ...s, ...changes } : s)) };
 }
 
+/** The Web App adds this command in front of the first message of a new chat. */
+export const createsSession = (command) => command.commandId.endsWith('-new');
+
 /** True while the session waits for machine A. */
 export function isBusy(state, sessionId = state.sessionId) {
     return state.active.some((a) => a.sessionId === sessionId)
@@ -122,7 +125,7 @@ export function messagesOf(state) {
 
     const messages = [];
     for (const command of state.commands) {
-        const creates = command.text.startsWith('/new ');
+        const creates = createsSession(command);
         const parts = partsOf.get(command.commandId) ?? [];
         partsOf.delete(command.commandId);
         if (creates && command.status !== 'FAILED') continue;

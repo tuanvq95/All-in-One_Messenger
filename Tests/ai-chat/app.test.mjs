@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { JSDOM } from 'jsdom';
+
+const HTML = readFileSync(new URL('../../Assets/AiChat/index.html', import.meta.url), 'utf8').replace(/<script.*?<\/script>/s, '');
+const webview = {
+    postMessage: (json) => webview.posts.push(JSON.parse(json)),
+    addEventListener: (_, handler) => { webview.handler = handler; },
+};
+let count = 0;
+
+/** Opens the page like the app does. `stored` is what an earlier visit left in localStorage. */
+async function openPage(stored = {}) {
+    const { window } = new JSDOM(HTML, { url: 'https://ai-chat.example/index.html' });
+    for (const [key, value] of Object.entries(stored)) window.localStorage.setItem(key, value);
+    window.chrome = { webview };
+    webview.posts = [];
+    const copied = [];
+    Object.assign(globalThis, {
+        window, document: window.document, localStorage: window.localStorage, location: window.location, Option: window.Option,
+        CSS: { escape: (text) => text },
+    });
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async (text) => copied.push(text) } } });
+    await import(`../../Assets/AiChat/app.js?${count++}`);
+
+    const $ = (id) => window.document.getElementById(id);
+    const page = {
+        window, $, copied,
+        posts: (type) => webview.posts.filter((p) => p.type === type),
+        receive: (message) => webview.handler({ data: message }),
+        click: (node) => node.click(),
+        button: (text) => [...window.document.querySelectorAll('button')].find((b) => b.textContent === text && !b.hidden),
+        type: (text) => { $('input').value = text; $('input').dispatchEvent(new window.Event('input')); },
+        press: (options) => $('input').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true, ...options })),
+        titles: () => [...window.document.querySelectorAll('.session-title')].map((e) => e.textContent),
+    };
+    return page;
+}
+
+const session = (sessionId, more = {}) => ({ sessionId, title: `Chat ${sessionId}`, provider: 'claude', projectId: 'p1', status: 'IDLE', mode: '', lastUsed: '2027-01-01T00:00:00Z', ...more });
+const command = (commandId, text, status = 'DONE', reply = '') => ({ commandId, text, status, reply, ts: '' });
+const view = (sessionId, data = {}) => ({
+    type: 'view', sessionId, reset: true,
+    data: {
+        projects: [{ projectId: 'p1', name: 'Dự án một' }, { projectId: 'p2', name: 'Dự án hai' }],
+        sessions: [session('a'), session('b', { projectId: 'p2', provider: 'codex' })],
+        samples: [], active: [], approvals: [], commands: [], outputs: [], ...data,
+    },
+});
+const config = { type: 'config', name: 'Claude', configured: true };
+const connection = (state, message = null) => ({ type: 'connection', state, lastContact: null, message });
+
+async function openChat(sessionId, data) {
+    const page = await openPage({ session: sessionId });
+    page.receive(config);
+    page.receive(view(sessionId, data));
+    page.receive(connection('ok'));
+    return page;
+}
+
+test('without a connection the page offers the settings and asks for nothing', async () => {
+    const page = await openPage();
+    assert.deepEqual(webview.posts, [{ type: 'ready' }]);
+    page.receive({ ...config, configured: false });
+
+    assert.match(page.$('blank').textContent, /Chưa kết nối máy A\./);
+    assert.equal(page.$('composer').hidden, true);
+    page.click(page.button('Mở Cài đặt'));
+    assert.deepEqual(webview.posts, [{ type: 'ready' }, { type: 'openSettings' }]);
+});
+
+test('asks once for the chat that was open last', async () => {
+    const page = await openPage({ session: 'b' });
+    page.receive(config);
+    page.receive({ ...config, name: 'Other name' });
+    assert.deepEqual(page.posts('open'), [{ type: 'open', sessionId: 'b' }]);
+});
+
+test('a chat that is gone gives way to a new chat', async () => {
+    const page = await openChat('gone');
+    assert.equal(page.$('title').textContent, 'Cuộc chat mới');
+    assert.deepEqual(page.posts('open').map((p) => p.sessionId), ['gone', '']);
+});
+
+test('no chats yet', async () => {
+    const page = await openChat('', { sessions: [] });
+    assert.equal(page.$('sessions').textContent, 'Chưa có cuộc chat nào. Tạo cuộc chat đầu tiên.');
+});
+
+test('filters by project, names Codex, hides closed chats until asked', async () => {
+    const page = await openChat('a', { sessions: [session('a'), session('b', { projectId: 'p2', provider: 'codex' }), session('c', { status: 'CLOSED' })] });
+    assert.deepEqual(page.titles(), ['Chat a', 'Chat b']);
+    assert.match(page.$('sessions').textContent, /Dự án hai · Codex/);
+
+    page.click(page.$('toggle-closed'));
+    assert.deepEqual(page.titles(), ['Chat a', 'Chat b', 'Chat c']);
+
+    page.$('project-filter').value = 'p2';
+    page.$('project-filter').dispatchEvent(new page.window.Event('change'));
+    assert.deepEqual(page.titles(), ['Chat b']);
+});
+
+test('a new chat is created with its first message, then opened with what was typed meanwhile', async () => {
+    const page = await openChat('');
+    page.$('new-project').value = 'p2';
+    page.$('new-provider').value = 'codex';
+    page.type('xin chào');
+    page.press();
+
+    const [sent] = page.posts('send');
+    assert.match(sent.commandId, /^[0-9a-f-]{36}$/);
+    assert.deepEqual({ ...sent, commandId: '' }, {
+        type: 'send', commandId: '', sessionId: '', newSession: { projectId: 'p2', provider: 'codex', title: '' }, text: 'xin chào', approvalId: '',
+    });
+    page.type('câu thứ hai');
+    page.press();
+    assert.equal(page.posts('send').length, 1, 'the second message has no chat to go to yet');
+
+    page.receive({ type: 'sendResult', commandId: sent.commandId, ok: true, sessionId: 'n', status: 'PENDING', error: '' });
+    assert.equal(page.posts('open').at(-1).sessionId, 'n');
+    assert.equal(page.$('input').value, 'câu thứ hai');
+
+    page.receive(view('')); // was on its way before the chat existed
+    assert.equal(page.posts('open').at(-1).sessionId, 'n');
+    page.click(page.$('new-chat'));
+    assert.equal(page.$('input').value, '', 'the text belongs to the created chat');
+});
+
+test('Enter sends, Shift+Enter and an unfinished Vietnamese word do not', async () => {
+    const page = await openChat('a');
+    page.type('chào');
+    page.press({ shiftKey: true });
+    page.press({ isComposing: true });
+    assert.equal(page.posts('send').length, 0);
+    page.press();
+    assert.equal(page.posts('send').length, 1);
+    assert.equal(page.$('input').value, '');
+});
+
+test('blocks a message that is too long and says by how much', async () => {
+    const page = await openChat('a');
+    page.type('x'.repeat(45_012));
+    page.press();
+    assert.equal(page.posts('send').length, 0);
+    assert.equal(page.$('send').disabled, true);
+    assert.equal(page.$('overflow').textContent, 'Tin dài quá 12 ký tự');
+    page.type('x'.repeat(45_000));
+    assert.equal(page.$('send').disabled, false);
+});
+
+test('a failed message stays and is sent again with the same id', async () => {
+    const page = await openChat('a');
+    page.type('hỏi');
+    page.press();
+    const [first] = page.posts('send');
+    page.receive({ type: 'sendResult', commandId: first.commandId, ok: false, sessionId: 'a', status: '', error: 'Mất mạng.' });
+    assert.match(page.$('messages').textContent, /hỏi.*Chưa gửi được\. Mất mạng\./);
+
+    page.click(page.button('Gửi lại'));
+    assert.deepEqual(page.posts('send')[1], first);
+    assert.match(page.$('messages').textContent, /Đang gửi/);
+});
+
+test('a message that was on its way when the page closed can be sent again', async () => {
+    const page = await openPage({ session: 'a', unsent: JSON.stringify([{ commandId: 'x', sessionId: 'a', newSession: null, approvalId: '', text: 'hỏi', status: 'SENDING', error: '' }]) });
+    page.receive(config);
+    page.receive(view('a'));
+    assert.match(page.$('messages').textContent, /hỏi.*Chưa gửi được\..*Gửi lại/);
+});
+
+test('each state has its own text', async () => {
+    const page = await openChat('a', { commands: [command('c', 'hỏi', 'PENDING')], active: [{ commandId: 'c', sessionId: 'a', status: 'PENDING' }] });
+    assert.match(page.$('messages').textContent, /Chờ máy A nhận \(có thể tới 1 phút\)/);
+    assert.equal(page.$('host').textContent, 'Máy A online');
+
+    page.receive(connection('hostOffline'));
+    assert.equal(page.$('notice').textContent, 'Máy A đang offline. Lệnh chờ quá 5 phút sẽ bị từ chối.');
+    page.receive(connection('unauthorized', 'Sai mã máy B.'));
+    assert.match(page.$('notice').textContent, /Sai mã máy B\.Mở Cài đặt/);
+});
+
+for (const status of ['CLOSED', 'ERROR']) {
+    test(`a chat that is ${status} can be opened again`, async () => {
+        const page = await openChat('a', { sessions: [session('a', { status })] });
+        page.click(page.button('Mở lại'));
+        assert.equal(page.posts('send')[0].text, '/resume');
+        assert.equal(page.posts('send')[0].sessionId, 'a');
+        assert.equal(page.button('Mở lại'), undefined, 'not offered twice');
+    });
+}
+
+test('a chat that could not be created takes no messages', async () => {
+    const page = await openChat('a', { sessions: [session('a', { status: 'ERROR' })], commands: [command('c-new', '/new p claude x', 'FAILED', 'Lỗi')] });
+    page.type('hỏi');
+    assert.equal(page.$('send').disabled, true);
+    assert.match(page.$('notice').textContent, /Không tạo được cuộc chat này/);
+});
+
+test('a typed /new that failed does not close the chat it was typed in', async () => {
+    const page = await openChat('a', { commands: [command('c', '/new p claude x', 'FAILED', 'Lỗi')] });
+    page.type('hỏi');
+    assert.equal(page.$('send').disabled, false);
+});
+
+test('/ok answers the request that is shown', async () => {
+    const page = await openChat('a', { approvals: [{ approvalId: 'q1', sessionId: 'a', detail: 'pytest tests' }] });
+    assert.match(page.$('notice').textContent, /pytest tests/);
+    page.type('/ok');
+    page.press();
+    assert.equal(page.posts('send')[0].approvalId, 'q1');
+});
+
+test('every chat keeps its own draft, also after closing the page', async () => {
+    const page = await openChat('a');
+    page.type('nháp của a');
+    page.click(page.window.document.querySelector('[data-id="b"]'));
+    assert.equal(page.$('input').value, '');
+    page.click(page.window.document.querySelector('[data-id="a"]'));
+    assert.equal(page.$('input').value, 'nháp của a');
+
+    const again = await openPage({ ...page.window.localStorage });
+    again.receive(config);
+    again.receive(view('a'));
+    assert.equal(again.$('input').value, 'nháp của a');
+});
+
+test('follows new answers only when the reader is at the end', async () => {
+    const page = await openChat('a');
+    const scroller = page.$('scroller');
+    Object.defineProperties(scroller, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 } });
+    const answer = (id) => ({ ...view('a', { commands: [command(id, 'hỏi')] }), reset: false });
+
+    scroller.scrollTop = 300;
+    page.receive(answer('1'));
+    assert.equal(scroller.scrollTop, 300);
+    assert.equal(page.$('to-bottom').hidden, false);
+
+    scroller.scrollTop = 800;
+    page.receive(answer('2'));
+    assert.equal(scroller.scrollTop, 1000);
+});
+
+test('draws only the messages that changed', async () => {
+    const commands = Array.from({ length: 200 }, (_, i) => command(`c${i}`, `câu ${i}`));
+    const page = await openChat('a', { commands });
+    const before = [...page.$('messages').children];
+    assert.equal(before.length, 200);
+
+    page.receive({ ...view('a', { commands: [command('c199', 'câu 199', 'FAILED', 'Lỗi')] }), reset: false });
+    const after = [...page.$('messages').children];
+    assert.deepEqual(after.map((node, i) => node === before[i]).indexOf(false), 199);
+    assert.match(after[199].textContent, /Lỗi/);
+});
+
+test('links go to the app, code can be copied', async () => {
+    const page = await openChat('a', {
+        commands: [command('c', 'hỏi')],
+        outputs: [{ eventId: 'e', commandId: 'c', content: '[trang](https://a.test/x)\n\n```js\nlet a = 1;\n```' }],
+    });
+    page.click(page.window.document.querySelector('#messages a'));
+    assert.deepEqual(page.posts('openLink'), [{ type: 'openLink', url: 'https://a.test/x' }]);
+
+    page.click(page.window.document.querySelector('button.copy'));
+    await new Promise(setImmediate);
+    assert.equal(page.copied[0].trim(), 'let a = 1;');
+    assert.equal(page.window.document.querySelector('button.copy').textContent, 'Đã chép');
+});

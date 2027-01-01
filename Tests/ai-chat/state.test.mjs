@@ -108,6 +108,8 @@ test('a new chat that could not be sent is not lost', () => {
 test('creating a chat is only shown when it failed', () => {
     const made = run(open('a'), view('a', { commands: [command('c1-new', '/new p claude Tên'), command('c1', 'hi')], outputs: [output('e1', 'c1-new', 'Đã tạo session')] }));
     assert.deepEqual(texts(made), [['hi', 'DONE']]);
+    const typed = run(open('a'), view('a', { commands: [command('c1', '/new p claude Tên')] }));
+    assert.equal(messagesOf(typed)[0].text, '/new p claude Tên');
     const failed = run(open('a'), view('a', { commands: [command('c1-new', '/new p claude Tên', 'FAILED', 'Unknown project p')] }));
     assert.deepEqual(messagesOf(failed).map((m) => [m.text, m.reply]), [['Tạo cuộc chat', 'Unknown project p']]);
 });

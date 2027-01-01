@@ -119,7 +119,13 @@ public sealed partial class MainWindow : Window
 
         // RegisterEvents
         ((FrameworkElement)Content).Loaded += OnWindowLoaded;
-        Activated += (_, a) => NotificationService.Instance.SetWindowActive(a.WindowActivationState != WindowActivationState.Deactivated);
+        Activated += (_, a) =>
+        {
+            bool isActive = a.WindowActivationState != WindowActivationState.Deactivated;
+            NotificationService.Instance.SetWindowActive(isActive);
+            if (isActive) ClaudePage.OnWindowActivated();
+        };
+        VisibilityChanged += (_, a) => ClaudePage.SetWindowVisible(a.Visible);
 
         NotificationService.Instance.TabBadgeChanged += OnTabBadgeChanged;
 
@@ -130,6 +136,7 @@ public sealed partial class MainWindow : Window
 
         NavView.Loaded += (_, _) => UpdateNavItemTooltips();
         SettingPage.OnServersReordered += (_, _) => RebuildCustomNavItems();
+        SettingPage.OnRemoteAiChanged += (_, _) => ClaudePage.Reconnect();
 
         _idleTimer.Tick += (_, _) =>
         {

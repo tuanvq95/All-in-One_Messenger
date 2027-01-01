@@ -79,7 +79,7 @@ public abstract class WebViewPageBase : Page
     /// <summary>
     /// Close the WebView and its browser processes to release memory. The session stays on disk.
     /// </summary>
-    public void Unload()
+    public virtual void Unload()
     {
         if (_webView is null) return;
 
@@ -265,7 +265,7 @@ public abstract class WebViewPageBase : Page
 
             var core = webView.CoreWebView2;
 
-            ConfigureWebView(core, webView);
+            ConfigureWebView(core, webView, CanOpenExternally);
 
             core.PermissionRequested += (s, a) =>
                 WebViewNotificationHelper.HandlePermissionRequest(a, SiteNotificationsEnabled);
@@ -349,6 +349,11 @@ public abstract class WebViewPageBase : Page
     /// </summary>
     protected virtual bool UsesSiteScripts => true;
 
+    /// <summary>
+    /// Whether a new window of the page may be opened. Websites also use links of other programs, e.g. mailto:.
+    /// </summary>
+    protected virtual bool CanOpenExternally(string uri) => true;
+
     private bool SiteNotificationsEnabled => UsesSiteScripts && NotificationsEnabled;
 
     /// <summary>
@@ -366,11 +371,12 @@ public abstract class WebViewPageBase : Page
     /// Configure for WebView.
     /// </summary>
     /// <param name="core"></param>
-    private static void ConfigureWebView(CoreWebView2 core, WebView2 webViewControl)
+    private static void ConfigureWebView(CoreWebView2 core, WebView2 webViewControl, Func<string, bool> canOpenExternally)
     {
         core.NewWindowRequested += async (s, e) =>
         {
             e.Handled = true;
+            if (!canOpenExternally(e.Uri)) return;
 
             if (!string.IsNullOrEmpty(e.Uri) && e.Uri != "about:blank")
             {

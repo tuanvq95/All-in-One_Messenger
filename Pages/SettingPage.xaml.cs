@@ -24,6 +24,7 @@ namespace All_in_One_Messenger.Pages;
 public sealed partial class SettingPage : Page
 {
     public event EventHandler? OnServersReordered;
+    public event EventHandler? OnRemoteAiChanged;
     // Custom server list — bound to ListView in XAML.
     public ObservableCollection<CustomServerInfo> CustomServers { get; } = [];
 
@@ -548,12 +549,13 @@ public sealed partial class SettingPage : Page
     private void SaveRemoteAiConnection()
     {
         string url = RemoteAiUrlBox.Text.Trim();
-        if (url != (AppSettings.Get(RemoteAiSettings.UrlKey) ?? string.Empty))
-            AppSettings.Set(RemoteAiSettings.UrlKey, url);
-
         string token = RemoteAiTokenBox.Password.Trim();
-        if (token != (RemoteAiSettings.Unprotect(AppSettings.Get(RemoteAiSettings.TokenKey)) ?? string.Empty))
-            AppSettings.Set(RemoteAiSettings.TokenKey, token.Length == 0 ? string.Empty : RemoteAiSettings.Protect(token));
+        bool urlChanged = url != (AppSettings.Get(RemoteAiSettings.UrlKey) ?? string.Empty);
+        bool tokenChanged = token != (RemoteAiSettings.Unprotect(AppSettings.Get(RemoteAiSettings.TokenKey)) ?? string.Empty);
+
+        if (urlChanged) AppSettings.Set(RemoteAiSettings.UrlKey, url);
+        if (tokenChanged) AppSettings.Set(RemoteAiSettings.TokenKey, token.Length == 0 ? string.Empty : RemoteAiSettings.Protect(token));
+        if (urlChanged || tokenChanged) OnRemoteAiChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
