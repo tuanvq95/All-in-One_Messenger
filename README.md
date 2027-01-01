@@ -9,6 +9,8 @@
 - **Giao diện tích hợp**: Facebook Messenger, Zalo, Microsoft Teams nằm trên thanh điều hướng bên trái — chuyển tab tức thì, không cần mở nhiều trình duyệt.
 - **Thêm server chat tuỳ chỉnh**: Hỗ trợ thêm bất kỳ trang web chat nào (Mattermost, Rocket.Chat, Discord, …) bằng cách nhập URL và chọn icon từ bộ Segoe MDL2 Assets hoặc ảnh tùy chỉnh.
 - **Phiên đăng nhập độc lập**: Mỗi ứng dụng/server có profile WebView2 riêng (lưu tại `%LOCALAPPDATA%\AllinOneMessenger\Profiles\`) — đăng nhập một lần, lưu mãi, không ảnh hưởng lẫn nhau.
+- **Tab Claude (mặc định ẩn)**: Chat với Claude Code và Codex chạy trên một máy khác (máy A), thông qua Web App của dự án remote-ai-cli. Xem [Tab Claude](#tab-claude).
+- **Thông báo theo từng web**: Mỗi web có một nút chuông trong Cài đặt, mặc định tắt. Web nào bật chuông mới được chèn script thông báo.
 - **Thông báo hệ thống**: Hook JavaScript `window.Notification` và `ServiceWorkerRegistration.showNotification` để chuyển thông báo từ trang web thành Windows Toast Notification.
 - **Badge đếm tin nhắn**: Hiển thị số tin chưa đọc trên taskbar và icon tab điều hướng.
 - **Chế độ tối / sáng**: Chuyển đổi ngay trên thanh tiêu đề, lưu tự động.
@@ -45,6 +47,7 @@ All_Messenger/
 │   ├── MessengerPage.xaml/.cs      # Tab Facebook Messenger
 │   ├── ZaloPage.xaml/.cs           # Tab Zalo
 │   ├── TeamsPage.xaml/.cs          # Tab Microsoft Teams
+│   ├── ClaudePage.cs               # Tab Claude (trang chat nằm trong Assets/AiChat)
 │   ├── CustomServerPage.cs         # Tab server tuỳ chỉnh (tạo động, không có XAML)
 │   └── SettingPage.xaml/.cs        # Trang cài đặt: thông báo + quản lý server
 │
@@ -58,6 +61,7 @@ All_Messenger/
 │   ├── AppDialog.cs                # Tạo dialog popup common cho app
 │
 ├── Services/
+│   ├── RemoteAi/                   # Tab Claude: gọi Web App, lịch hỏi, thông báo
 │   ├── UpdateService.cs            # Xử lý http client gọi tới API của git hub
 │   └── NotificationService.cs      # Singleton: toast, taskbar badge, trạng thái session
 │
@@ -105,11 +109,29 @@ Kết quả publish nằm tại `bin\Release\net8.0-windows10.0.19041.0\win-x64\
 
 ---
 
+## Tab Claude
+
+Dùng khi bạn đã cài agent remote-ai-cli trên máy A và triển khai Web App theo hướng dẫn của dự án đó.
+
+1. Mở **Cài đặt**, bật hiển thị dòng **Claude** trong danh sách web. Nút sửa ở dòng này đổi được tên và logo.
+2. Nhập link Web App (kết thúc bằng `/exec`) và mã của máy B (`CLIENT_TOKEN`), rồi nhấn **Kiểm tra kết nối**.
+3. Mở tab Claude, chọn dự án và trợ lý, nhắn tin đầu tiên.
+
+Trong cuộc chat:
+
+- **Duyệt và dừng**: khi máy A xin phép làm gì, thẻ duyệt hiện phía trên ô nhập với nút **Đồng ý** và **Từ chối**. Nút **Dừng** ngắt lượt đang chạy.
+- **Lệnh**: gõ `/` để chọn lệnh hệ thống hoặc lệnh mẫu. Nút **Model** và ô **Chế độ** đổi model và mức quyền trong giới hạn của máy A.
+- **Thông báo**: bật chuông ở dòng Claude để được báo khi có phản hồi mới hoặc cần duyệt. Thông báo không kèm nội dung chat. Trang vẫn tự đóng sau 10 phút không dùng vì app tự theo dõi.
+- **Số lần gọi Google**: app chỉ hỏi Web App khi có lệnh đang chờ hoặc đang chạy. Không có việc gì thì không gửi.
+
+---
+
 ## Lưu trữ dữ liệu
 
 | Dữ liệu                         | Đường dẫn                                            |
 | ------------------------------- | ---------------------------------------------------- |
 | Cài đặt ứng dụng                | `%LOCALAPPDATA%\AllinOneMessenger\settings.json`     |
+| Link và mã của tab Claude       | `settings.json` ở trên; mã được mã hóa theo tài khoản Windows (DPAPI) |
 | Ghi lỗi                         | `%LOCALAPPDATA%\AllinOneMessenger\error.log`         |
 | Icon cusom cho từng server      | `%LOCALAPPDATA%\AllinOneMessenger\ServerIcons\` |
 | Profile WebView (cookie, cache) | `%LOCALAPPDATA%\AllinOneMessenger\Profiles\<AppId>\` |
