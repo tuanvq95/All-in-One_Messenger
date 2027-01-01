@@ -239,6 +239,35 @@ public class RemoteAiServiceTests
     }
 
     [Fact]
+    public async Task A_command_answered_at_once_while_a_view_is_on_its_way_does_not_start_polling()
+    {
+        var w = await new World { Answer = () => View(6) }.OpenedAsync();
+        w.Hold = true;
+        var open = w.Service.OpenSessionAsync("b");
+        w.Accept = r => Task.FromResult(new SubmitResult { CommandId = r.CommandId, SessionId = "a", Status = "FAILED", Error = "Lệnh không hợp lệ" });
+        _ = w.Service.SendAsync(Hello());
+        w.Hold = false;
+        w.Answer = () => View(6) with { Unchanged = true };
+        w.Release(0, View(6));
+        await open;
+
+        int views = w.Views.Count;
+        w.Advance(TimeSpan.FromHours(1));
+        Assert.Equal(views, w.Views.Count);
+    }
+
+    [Fact]
+    public async Task An_unexpected_error_does_not_block_the_next_message()
+    {
+        var w = await new World().OpenedAsync();
+        w.Accept = _ => throw new InvalidOperationException("x");
+        await w.Service.SendAsync(Hello());
+        w.Accept = r => Task.FromResult(new SubmitResult { CommandId = r.CommandId, SessionId = "a", Status = "PENDING" });
+        await w.Service.SendAsync(Hello());
+        Assert.Equal([false, true], w.Of("sendResult").Select(m => m.GetProperty("ok").GetBoolean()));
+    }
+
+    [Fact]
     public async Task Messages_are_sent_one_after_another()
     {
         var first = new TaskCompletionSource<SubmitResult>();

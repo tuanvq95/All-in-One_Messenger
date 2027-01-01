@@ -37,6 +37,12 @@ for (const url of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html
     });
 }
 
+test('a reply that cannot be parsed is shown as it is', () => {
+    const body = page(`${'>'.repeat(5000)} <b>sâu</b>\ndòng hai`);
+    assert.ok(body.textContent.includes('<b>sâu</b>'));
+    assert.equal(body.querySelector('b'), null);
+});
+
 test('web links stay and show where they lead', () => {
     const link = page('[bấm](https://a.test/x "tên")').querySelector('a');
     assert.equal(link.getAttribute('href'), 'https://a.test/x');

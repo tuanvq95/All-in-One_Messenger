@@ -44,5 +44,12 @@ const marked = new Marked({
 });
 
 export function renderMarkdown(text) {
-    return purify.sanitize(marked.parse(String(text ?? '')), ALLOWED);
+    const source = String(text ?? '');
+    let html;
+    try {
+        html = marked.parse(source);
+    } catch { // e.g. thousands of nested quotes
+        html = `<p>${escape(source).replaceAll('\n', '<br>')}</p>`;
+    }
+    return purify.sanitize(html, ALLOWED);
 }

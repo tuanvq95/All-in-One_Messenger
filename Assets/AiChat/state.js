@@ -18,6 +18,7 @@ export function initialState() {
         active: [],
         approvals: [],
         sessionId: '', // '' is the "new chat" screen
+        isSessionLoaded: true, // the conversation below has been read
         newChatId: null, // the first message of the chat on that screen
         commands: [],
         outputs: [],
@@ -50,7 +51,7 @@ export function reduce(state, message) {
                 }],
             };
         case 'resend':
-            return updateSending(state, message.commandId, { status: 'SENDING', error: '' });
+            return resend(state, message.commandId);
         case 'discard':
             return { ...state, sending: state.sending.filter((s) => s.commandId !== message.commandId) };
         case 'restore':
@@ -64,8 +65,19 @@ export function reduce(state, message) {
 
 function openSession(state, sessionId) {
     const unsent = sessionId === '' ? state.sending.findLast((s) => s.newSession && s.status === 'NOT_SENT') : null;
-    return { ...state, sessionId, newChatId: unsent?.commandId ?? null, commands: [], outputs: [] };
+    return { ...state, sessionId, isSessionLoaded: sessionId === '', newChatId: unsent?.commandId ?? null, commands: [], outputs: [] };
 }
+
+function resend(state, commandId) {
+    const next = updateSending(state, commandId, { status: 'SENDING', error: '' });
+    const isNewChat = state.sessionId === '' && state.sending.some((s) => s.commandId === commandId && s.newSession);
+    return isNewChat ? { ...next, newChatId: commandId } : next;
+}
+
+/** True when a message for this session ('' for new chats) could not be sent. */
+export const hasUnsent = (state, sessionId) => state.sending.some((s) => s.status === 'NOT_SENT' && belongsTo(s, sessionId));
+
+const belongsTo = (sent, sessionId) => (sessionId === '' ? sent.newSession !== null : sent.sessionId === sessionId);
 
 function applyView(state, { sessionId, reset, data }) {
     const next = {
@@ -79,6 +91,7 @@ function applyView(state, { sessionId, reset, data }) {
     };
     if (sessionId !== state.sessionId) return next;
 
+    next.isSessionLoaded = true;
     next.commands = merge(reset ? [] : state.commands, data.commands, 'commandId');
     next.outputs = merge(reset ? [] : state.outputs, data.outputs, 'eventId');
     const known = new Set(data.commands.map((c) => c.commandId));
@@ -141,7 +154,9 @@ export function messagesOf(state) {
     }
 
     for (const sent of state.sending) {
-        const isHere = state.sessionId === '' ? sent.commandId === state.newChatId : sent.sessionId === state.sessionId;
+        // Another new chat starts with an empty screen, but a message that failed must not get lost
+        const isHere = belongsTo(sent, state.sessionId)
+            && (state.sessionId !== '' || sent.commandId === state.newChatId || sent.status === 'NOT_SENT');
         if (!isHere || state.commands.some((c) => c.commandId === sent.commandId)) continue;
         const notSent = sent.status === 'NOT_SENT';
         messages.push({

@@ -1,6 +1,6 @@
 import { listen, post } from './bridge.js';
 import { renderMarkdown } from './render.js';
-import { createsSession, initialState, isBusy, messagesOf, reduce } from './state.js';
+import { createsSession, hasUnsent, initialState, isBusy, messagesOf, reduce } from './state.js';
 import * as store from './storage.js';
 
 const MAX_TEXT_LENGTH = 45_000; // a cell of the sheet, see Config.js in remote-ai-cli
@@ -40,6 +40,7 @@ function update(message) {
 function receive(message) {
     const before = state;
     update(message);
+    if (message.type === 'connection') $('refresh').ariaBusy = 'false';
 
     if (message.type === 'config' && state.configured && !isOpened) {
         open(store.loadSession());
@@ -114,7 +115,10 @@ function button(text, onClick, className = 'secondary') {
 }
 
 const openSettings = () => post({ type: 'openSettings' });
-const refresh = () => post({ type: 'refresh' });
+function refresh() {
+    $('refresh').ariaBusy = 'true'; // until the app reports the connection
+    post({ type: 'refresh' });
+}
 const sessionTitle = (session) => session?.title || 'Cuộc chat chưa có tên';
 const projectName = (projectId) => state.projects.find((p) => p.projectId === projectId)?.name || projectId;
 const providerName = (provider) => PROVIDERS[provider] ?? provider;
@@ -122,7 +126,8 @@ const providerName = (provider) => PROVIDERS[provider] ?? provider;
 function render(before = {}) {
     document.title = state.name || 'Chat';
     if (state.projects !== before.projects) renderProjects();
-    if (state.sessions !== before.sessions || state.active !== before.active || state.sessionId !== before.sessionId) renderSessions();
+    if (state.sessions !== before.sessions || state.active !== before.active || state.sessionId !== before.sessionId
+        || state.sending !== before.sending) renderSessions();
     renderHeader();
 
     const wasAtBottom = isAtBottom();
@@ -138,15 +143,20 @@ function render(before = {}) {
     renderToBottom();
 }
 
+/** A selected value that is gone leaves the select empty: another one must be chosen by the user. */
 function fillSelect(select, options, selected) {
+    const key = JSON.stringify(options);
+    if (select.dataset.key === key) return; // it may be open right now
+    select.dataset.key = key;
     select.replaceChildren(...options.map(([value, text]) => new Option(text, value)));
-    select.value = options.some(([value]) => value === selected) ? selected : options[0]?.[0] ?? '';
+    select.value = selected || (options[0]?.[0] ?? '');
 }
 
 function renderProjects() {
     const projects = state.projects.map((p) => [p.projectId, p.name || p.projectId]);
     fillSelect($('project-filter'), [['', 'Tất cả dự án'], ...projects], $('project-filter').value || store.loadChoice('filter'));
     fillSelect($('new-project'), projects, $('new-project').value || store.loadChoice('project'));
+    if ($('new-project').value) store.saveChoice('project', $('new-project').value);
 }
 
 function renderSessions() {
@@ -177,6 +187,8 @@ function renderSessions() {
     if (rows.length === 0 && state.loaded) {
         rows.push(element('p', 'hint', filter ? 'Dự án này chưa có cuộc chat nào.' : 'Chưa có cuộc chat nào. Tạo cuộc chat đầu tiên.'));
     }
+    $('new-chat-unsent').hidden = !hasUnsent(state, '');
+
     const focused = document.activeElement?.dataset?.id;
     $('sessions').replaceChildren(...rows);
     if (focused) $('sessions').querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
@@ -186,6 +198,7 @@ function renderSessions() {
 }
 
 function sessionMark(session) {
+    if (hasUnsent(state, session.sessionId)) return ['failed', 'chưa gửi'];
     if (session.status === 'PENDING_APPROVAL') return ['waiting', 'chờ duyệt'];
     if (session.status === 'ERROR') return ['failed', 'lỗi'];
     return isBusy(state, session.sessionId) ? ['busy', 'đang chạy'] : [];
@@ -216,14 +229,15 @@ function renderHeader() {
 
 function renderBlank() {
     const blank = $('blank');
+    const isWaiting = !state.loaded || (!state.isSessionLoaded && messagesOf(state).length === 0);
     let content = null;
     if (state.configured === false || (!state.loaded && ['notConfigured', 'unauthorized'].includes(state.connection.state))) {
         content = [element('h2', '', 'Chưa kết nối máy A.'),
             element('p', '', state.connection.message ?? 'Nhập link Web App và mã máy B trong Cài đặt.'),
             button('Mở Cài đặt', openSettings, 'primary')];
-    } else if (!state.loaded && state.connection.state === 'network') {
+    } else if (isWaiting && state.connection.state === 'network') {
         content = [element('h2', '', 'Chưa tải được cuộc chat.'), element('p', '', state.connection.message ?? ''), button('Thử lại', refresh, 'primary')];
-    } else if (!state.loaded) {
+    } else if (isWaiting) {
         content = [element('p', 'hint', 'Đang tải...')];
     } else if (!state.sessionId && messagesOf(state).length === 0) {
         content = state.projects.length > 0
@@ -336,8 +350,10 @@ function renderComposer() {
 
 function fitInput() {
     const input = $('input');
+    const wasAtBottom = isAtBottom();
     input.style.height = 'auto';
     input.style.height = `${input.scrollHeight}px`;
+    if (wasAtBottom) scrollToBottom();
     renderComposer();
 }
 

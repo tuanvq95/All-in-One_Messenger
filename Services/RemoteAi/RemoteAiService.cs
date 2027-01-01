@@ -134,26 +134,34 @@ public class RemoteAiService(Func<IRemoteAiClient?> connect, Func<DateTimeOffset
         }
         catch (RemoteAiException ex)
         {
-            Post(new { Type = "sendResult", request.CommandId, Ok = false, SessionId = request.SessionId, Status = "", Error = ConnectionCheck.Describe(ex) });
+            PostNotSent(request, ConnectionCheck.Describe(ex));
+            return;
+        }
+        catch (Exception) // must not stop the messages after it
+        {
+            PostNotSent(request, "App gặp lỗi khi gửi.");
             return;
         }
 
         Post(new { Type = "sendResult", request.CommandId, Ok = true, result.SessionId, result.Status, Error = result.Error ?? "" });
-        _sentCount++;
         _errors = 0;
         _lastChange = _now();
 
         if (result.Status is "DONE" or "FAILED")
         {
-            if (_pageReady) await RunAsync(again: true); // answered by the Web App itself, e.g. /help
+            if (_pageReady) _ = RunAsync(again: true); // answered by the Web App itself, e.g. /help
         }
         else
         {
             // The answer above already holds the status, so the next look can wait its turn
+            _sentCount++;
             _hasWork = true;
             Schedule();
         }
     }
+
+    private void PostNotSent(SubmitRequest request, string error) =>
+        Post(new { Type = "sendResult", request.CommandId, Ok = false, request.SessionId, Status = "", Error = error });
 
     private void DropRequest()
     {

@@ -162,6 +162,84 @@ test('a failed message stays and is sent again with the same id', async () => {
     assert.match(page.$('messages').textContent, /Đang gửi/);
 });
 
+test('a message that failed while another chat is open is marked in the list', async () => {
+    const page = await openChat('a');
+    page.type('hỏi');
+    page.press();
+    const [sent] = page.posts('send');
+    page.click(page.window.document.querySelector('[data-id="b"]'));
+    page.receive({ type: 'sendResult', commandId: sent.commandId, ok: false, sessionId: 'a', status: '', error: 'Mất mạng.' });
+    assert.match(page.window.document.querySelector('[data-id="a"]').textContent, /chưa gửi/);
+});
+
+test('first messages of new chats stay on the new chat screen until they are sent', async () => {
+    const page = await openChat('');
+    page.type('một');
+    page.press();
+    const [first] = page.posts('send');
+    page.click(page.$('new-chat'));
+    assert.equal(page.$('messages').textContent, ''); // another new chat: an empty screen
+    page.receive({ type: 'sendResult', commandId: first.commandId, ok: false, sessionId: '', status: '', error: 'Mất mạng.' });
+    page.type('hai');
+    page.press();
+    const second = page.posts('send')[1];
+    page.receive({ type: 'sendResult', commandId: second.commandId, ok: false, sessionId: '', status: '', error: 'Mất mạng.' });
+    assert.match(page.$('messages').textContent, /một.*Chưa gửi được.*hai.*Chưa gửi được/);
+
+    page.click(page.window.document.querySelector('[data-id="a"]'));
+    assert.match(page.$('new-chat').textContent, /chưa gửi/);
+    page.click(page.$('new-chat'));
+    page.click(page.button('Gửi lại'));
+    page.receive({ type: 'sendResult', commandId: first.commandId, ok: true, sessionId: 'n', status: 'PENDING', error: '' });
+    assert.equal(page.posts('open').at(-1).sessionId, 'n');
+});
+
+test('a chat says that it is loading, and when that failed', async () => {
+    const page = await openChat('a');
+    page.click(page.window.document.querySelector('[data-id="b"]'));
+    assert.match(page.$('blank').textContent, /Đang tải/);
+    page.receive(connection('network', 'Mất mạng.'));
+    assert.match(page.$('blank').textContent, /Chưa tải được cuộc chat/);
+    page.receive(view('b'));
+    assert.equal(page.$('blank').hidden, true);
+});
+
+test('the refresh button shows that it is working', async () => {
+    const page = await openChat('a');
+    page.click(page.$('refresh'));
+    assert.equal(page.$('refresh').getAttribute('aria-busy'), 'true');
+    page.receive(connection('ok'));
+    assert.equal(page.$('refresh').getAttribute('aria-busy'), 'false');
+});
+
+test('a chosen project that is gone is not replaced by another one', async () => {
+    const page = await openChat('');
+    page.type('hỏi');
+    const projects = [{ projectId: 'p2', name: 'Dự án hai' }];
+    page.receive(view('', { projects }));
+    page.receive(view('', { projects }));
+    assert.equal(page.$('new-project').value, '');
+    assert.equal(page.$('send').disabled, true);
+});
+
+test('an open list of projects is left alone when nothing changed', async () => {
+    const page = await openChat('');
+    const option = page.$('new-project').options[0];
+    page.receive(view(''));
+    assert.equal(page.$('new-project').options[0], option);
+});
+
+test('a growing input does not stop following the conversation', async () => {
+    const page = await openChat('a');
+    const scroller = page.$('scroller');
+    let height = 400;
+    Object.defineProperties(scroller, { scrollHeight: { value: 1000 }, clientHeight: { get: () => height } });
+    Object.defineProperty(page.$('input'), 'scrollHeight', { get: () => { height = 200; return 250; } });
+    scroller.scrollTop = 600;
+    page.type('nhiều dòng');
+    assert.equal(scroller.scrollTop, 1000);
+});
+
 test('a message that was on its way when the page closed can be sent again', async () => {
     const page = await openPage({ session: 'a', unsent: JSON.stringify([{ commandId: 'x', sessionId: 'a', newSession: null, approvalId: '', text: 'hỏi', status: 'SENDING', error: '' }]) });
     page.receive(config);
