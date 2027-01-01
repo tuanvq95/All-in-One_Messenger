@@ -47,6 +47,8 @@ public sealed partial class MainWindow : Window
     private string _activeTab = string.Empty;
 
     // ── Tab loading ──────────────────────────────────────────────────────────
+    // The splash stays while the tabs load: 5s, plus 5s more if they are still loading
+    private static readonly TimeSpan MaxStartupWait = TimeSpan.FromSeconds(5 + 5);
     private static readonly TimeSpan BackgroundLoadTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan IdleUnloadTime = TimeSpan.FromMinutes(10);
     private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromMinutes(1) };
@@ -134,7 +136,8 @@ public sealed partial class MainWindow : Window
 
     #region Events window load page
     /// <summary>
-    /// Show the window right away with the last used tab, then load the other tabs in the background.
+    /// Open the last used tab and keep the splash while the tabs load, but never longer than MaxStartupWait.
+    /// Tabs that are not ready by then continue loading in the background.
     /// </summary>
     /// <param name="sender"></param>
     /// <param name="e"></param>
@@ -152,8 +155,11 @@ public sealed partial class MainWindow : Window
         else
             WelcomeView.Visibility = Visibility.Visible;
 
+        var loading = LoadBackgroundTabsAsync();
+        await Task.WhenAny(loading, Task.Delay(MaxStartupWait));
+
         await HideSplashAsync();
-        await LoadBackgroundTabsAsync();
+        await loading;
     }
 
     /// <summary>
