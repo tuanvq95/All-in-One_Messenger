@@ -1,0 +1,178 @@
+// What the page knows, without any DOM. Messages come from the app (config, view,
+// sendResult, connection) and from the page itself (open, send, resend, discard, restore).
+
+// The agent cuts a long reply into pieces of this many characters (max_chunk_chars in remote-ai-cli).
+const PIECE_LENGTH = 8000;
+
+const BUSY_SESSIONS = new Set(['CREATING', 'RUNNING', 'PENDING_APPROVAL']);
+
+export function initialState() {
+    return {
+        name: '',
+        configured: null, // not known yet
+        connection: { state: null, lastContact: null, message: null },
+        loaded: false, // the lists below have been read once
+        projects: [],
+        sessions: [],
+        samples: [],
+        active: [],
+        approvals: [],
+        sessionId: '', // '' is the "new chat" screen
+        newChatId: null, // the first message of the chat on that screen
+        commands: [],
+        outputs: [],
+        sending: [], // messages the Web App has not shown us yet
+    };
+}
+
+export function reduce(state, message) {
+    switch (message.type) {
+        case 'config':
+            return { ...state, name: message.name, configured: message.configured };
+        case 'connection':
+            return { ...state, connection: { state: message.state, lastContact: message.lastContact, message: message.message } };
+        case 'open':
+            return openSession(state, message.sessionId);
+        case 'view':
+            return applyView(state, message);
+        case 'send':
+            return {
+                ...state,
+                newChatId: message.newSession ? message.commandId : state.newChatId,
+                sending: [...state.sending, {
+                    commandId: message.commandId,
+                    sessionId: message.sessionId,
+                    newSession: message.newSession ?? null,
+                    approvalId: message.approvalId ?? '',
+                    text: message.text,
+                    status: 'SENDING',
+                    error: '',
+                }],
+            };
+        case 'resend':
+            return updateSending(state, message.commandId, { status: 'SENDING', error: '' });
+        case 'discard':
+            return { ...state, sending: state.sending.filter((s) => s.commandId !== message.commandId) };
+        case 'restore':
+            return { ...state, sending: message.sending };
+        case 'sendResult':
+            return applySendResult(state, message);
+        default:
+            return state;
+    }
+}
+
+function openSession(state, sessionId) {
+    const unsent = sessionId === '' ? state.sending.findLast((s) => s.newSession && s.status === 'NOT_SENT') : null;
+    return { ...state, sessionId, newChatId: unsent?.commandId ?? null, commands: [], outputs: [] };
+}
+
+function applyView(state, { sessionId, reset, data }) {
+    const next = {
+        ...state,
+        loaded: true,
+        projects: data.projects,
+        sessions: data.sessions,
+        samples: data.samples,
+        active: data.active,
+        approvals: data.approvals,
+    };
+    if (sessionId !== state.sessionId) return next;
+
+    next.commands = merge(reset ? [] : state.commands, data.commands, 'commandId');
+    next.outputs = merge(reset ? [] : state.outputs, data.outputs, 'eventId');
+    const known = new Set(data.commands.map((c) => c.commandId));
+    next.sending = state.sending.filter((s) => !known.has(s.commandId));
+    return next;
+}
+
+/** Replace the items that are known already, add the others at the end. */
+function merge(items, changes, key) {
+    if (changes.length === 0) return items;
+    const merged = new Map(items.map((item) => [item[key], item]));
+    for (const change of changes) merged.set(change[key], change);
+    return [...merged.values()];
+}
+
+function applySendResult(state, { commandId, ok, sessionId, status, error }) {
+    if (!ok) return updateSending(state, commandId, { status: 'NOT_SENT', error });
+
+    const next = updateSending(state, commandId, { status, error, sessionId, newSession: null });
+    const isOpenNewChat = state.sessionId === '' && state.newChatId === commandId;
+    return isOpenNewChat ? { ...next, sessionId, newChatId: null, commands: [], outputs: [] } : next;
+}
+
+function updateSending(state, commandId, changes) {
+    return { ...state, sending: state.sending.map((s) => (s.commandId === commandId ? { ...s, ...changes } : s)) };
+}
+
+/** True while the session waits for machine A. */
+export function isBusy(state, sessionId = state.sessionId) {
+    return state.active.some((a) => a.sessionId === sessionId)
+        || state.sessions.some((s) => s.sessionId === sessionId && BUSY_SESSIONS.has(s.status));
+}
+
+/** The conversation of the open session, oldest first. */
+export function messagesOf(state) {
+    const partsOf = new Map();
+    for (const output of state.outputs) {
+        if (!partsOf.has(output.commandId)) partsOf.set(output.commandId, []);
+        addPart(partsOf.get(output.commandId), output.content);
+    }
+
+    const messages = [];
+    for (const command of state.commands) {
+        const creates = command.text.startsWith('/new ');
+        const parts = partsOf.get(command.commandId) ?? [];
+        partsOf.delete(command.commandId);
+        if (creates && command.status !== 'FAILED') continue;
+        messages.push({
+            commandId: command.commandId,
+            text: creates ? 'Tạo cuộc chat' : command.text,
+            status: command.status,
+            reply: command.reply,
+            error: '',
+            approvalId: '',
+            parts: parts.map(({ kind, content }) => ({ kind, content })),
+        });
+    }
+
+    for (const sent of state.sending) {
+        const isHere = state.sessionId === '' ? sent.commandId === state.newChatId : sent.sessionId === state.sessionId;
+        if (!isHere || state.commands.some((c) => c.commandId === sent.commandId)) continue;
+        const notSent = sent.status === 'NOT_SENT';
+        messages.push({
+            commandId: sent.commandId,
+            text: sent.text,
+            status: sent.status,
+            reply: notSent ? '' : sent.error,
+            error: notSent ? sent.error : '',
+            approvalId: sent.approvalId,
+            parts: [],
+        });
+    }
+
+    const lost = [...partsOf.values()].flat().map(({ kind, content }) => ({ kind, content }));
+    if (lost.length > 0) {
+        messages.unshift({ commandId: '', text: '', status: 'DONE', reply: '', error: '', approvalId: '', parts: lost });
+    }
+    return messages;
+}
+
+function addPart(parts, content) {
+    const isAction = /^[▸✗]/.test(content) && !content.includes('\n');
+    const last = parts.at(-1);
+    if (isAction) {
+        parts.push({ kind: 'action', content });
+    } else if (last?.kind === 'text') {
+        last.content += (last.isCut ? '' : '\n\n') + content;
+        last.isCut = isCutPiece(content);
+    } else {
+        parts.push({ kind: 'text', content, isCut: isCutPiece(content) });
+    }
+}
+
+/** The agent counts characters, `length` counts an emoji twice. */
+function isCutPiece(content) {
+    return content.length >= PIECE_LENGTH && Array.from(content).length === PIECE_LENGTH;
+}
