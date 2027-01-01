@@ -11,11 +11,13 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Helper\AppConst.cs" Link="App\AppConst.cs" />
     <Compile Include="..\Models\CustomServerInfo.cs" Link="App\CustomServerInfo.cs" />
+    <Compile Include="..\Services\RemoteAi\*.cs" LinkBase="App\RemoteAi" />
   </ItemGroup>
 </Project>
