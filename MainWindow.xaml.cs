@@ -123,11 +123,15 @@ public sealed partial class MainWindow : Window
         {
             bool isActive = a.WindowActivationState != WindowActivationState.Deactivated;
             NotificationService.Instance.SetWindowActive(isActive);
-            if (isActive) ClaudePage.OnWindowActivated();
+            ClaudePage.SetWindowActive(isActive);
         };
         VisibilityChanged += (_, a) => ClaudePage.SetWindowVisible(a.Visible);
 
         NotificationService.Instance.TabBadgeChanged += OnTabBadgeChanged;
+        NotificationService.Instance.TabRequested += appId =>
+        {
+            if (GetPage(appId)?.IsTabEnabled == true) NavigateToTab(appId);
+        };
 
         // Register for KeyDown after the content is ready
         Content.KeyUp += Window_KeyUp;
@@ -191,7 +195,7 @@ public sealed partial class MainWindow : Window
         {
             // Check again each time: the user may have removed, hidden or changed the tab meanwhile
             if (!_tabs.TryGetValue(tag, out var entry) || entry.Page is not WebViewPageBase page) continue;
-            if (!page.IsTabEnabled || !page.NotificationsEnabled || page.WebView is not null) continue;
+            if (!page.IsTabEnabled || !page.KeepsPageLoaded || page.WebView is not null) continue;
 
             await Task.WhenAny(page.LoadAsync(), Task.Delay(BackgroundLoadTimeout));
         }
@@ -474,7 +478,7 @@ public sealed partial class MainWindow : Window
             }
 
             if (switched) page.ApplyNotificationSwitch();
-            else if (page.NotificationsEnabled) _ = page.LoadAsync();
+            else if (page.KeepsPageLoaded) _ = page.LoadAsync();
 
             if (page.Visibility != Visibility.Visible) _ = page.EnterBackgroundAsync();
         }

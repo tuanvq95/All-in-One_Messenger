@@ -23,6 +23,7 @@ public class RemoteAiServiceTests
         public List<(string SessionId, long Since)> Views { get; } = [];
         public List<SubmitRequest> Submits { get; } = [];
         public List<JsonElement> Messages { get; } = [];
+        public List<RemoteAiNotice> Notices { get; } = [];
         public Func<ViewResult> Answer { get; set; } = () => View(1);
         public Func<SubmitRequest, Task<SubmitResult>> Accept { get; set; } = r =>
             Task.FromResult(new SubmitResult { CommandId = r.CommandId, SessionId = r.SessionId ?? "s-new", Status = "PENDING", Error = "" });
@@ -40,6 +41,7 @@ public class RemoteAiServiceTests
                 _waits.Add((_now + time, wait));
                 return wait.Task;
             });
+            Service.NoticeRaised += Notices.Add;
             Service.MessageForPage += m => Messages.Add(JsonDocument.Parse(m).RootElement);
         }
 
@@ -374,6 +376,185 @@ public class RemoteAiServiceTests
         var w = await new World().OpenedAsync();
         await w.Service.OpenSessionAsync("");
         Assert.Single(w.Views);
+    }
+
+    /// <summary>The tab was opened, a command runs, then the user went to another tab.</summary>
+    private static async Task<World> LeftWhileBusyAsync(bool notifications = true)
+    {
+        var w = new World { Answer = () => View(1, busy: true) };
+        w.Service.NotificationsEnabled = notifications;
+        w.Service.SetWindowActive(true);
+        await w.OpenedAsync();
+        w.Service.SetTabVisible(false);
+        w.Notices.Clear();
+        w.Views.Clear();
+        return w;
+    }
+
+    [Fact]
+    public async Task Reply_ready_is_raised_once_when_a_command_leaves_active()
+    {
+        var w = await LeftWhileBusyAsync();
+        w.Advance(15);
+        Assert.Empty(w.Notices);
+        w.Answer = () => View(2);
+        w.Advance(15);
+        w.Advance(600);
+        Assert.Equal([RemoteAiNotice.ReplyReady], w.Notices);
+        Assert.Equal(1, w.Service.UnreadSessions);
+        Assert.Equal([("", 1L), ("", 1L)], w.Views); // only the lists, and nothing once all is done
+    }
+
+    [Fact]
+    public async Task A_command_sent_just_before_leaving_is_waited_for()
+    {
+        var w = new World { Hold = true };
+        w.Service.NotificationsEnabled = true;
+        w.Service.SetTabVisible(true);
+        w.Release(0, View(1)); // the question at start
+        var open = w.Service.OpenSessionAsync("a");
+        await w.Service.SendAsync(Hello());
+        w.Service.SetTabVisible(false);
+        w.Release(1, View(1)); // does not know the command yet
+        await open;
+        Assert.Empty(w.Notices);
+
+        w.Hold = false;
+        w.Answer = () => View(5);
+        w.Advance(15);
+        Assert.Equal([RemoteAiNotice.ReplyReady], w.Notices);
+    }
+
+    [Fact]
+    public async Task More_work_in_the_same_chat_delays_the_notice()
+    {
+        var w = await LeftWhileBusyAsync();
+        w.Answer = () => View(2) with { Active = [new("cmd-1", "a", "RUNNING"), new("cmd-ok", "a", "PENDING")] };
+        w.Advance(15);
+        w.Answer = () => View(3, busy: true); // the "/ok" is done, the turn goes on
+        w.Advance(15);
+        Assert.Empty(w.Notices);
+    }
+
+    [Fact]
+    public async Task Approval_needed_is_raised_once_per_approval()
+    {
+        var w = await LeftWhileBusyAsync();
+        w.Answer = () => View(2, busy: true) with { Approvals = [new("q1", "a", "x")] };
+        w.Advance(15);
+        w.Answer = () => View(3, busy: true) with { Approvals = [new("q1", "a", "x")] };
+        w.Advance(15);
+        Assert.Equal([RemoteAiNotice.ApprovalNeeded], w.Notices);
+
+        w.Answer = () => View(4, busy: true) with { Approvals = [new("q2", "b", "y")] };
+        w.Advance(15);
+        Assert.Equal(2, w.Notices.Count);
+        Assert.Equal(2, w.Service.UnreadSessions);
+    }
+
+    [Fact]
+    public async Task No_notice_while_the_tab_is_visible_and_the_window_is_active()
+    {
+        var w = await LeftWhileBusyAsync();
+        w.Service.SetTabVisible(true);
+        w.Answer = () => View(2, busy: true) with { Approvals = [new("q1", "a", "x")] };
+        w.Advance(4);
+        Assert.Empty(w.Notices);
+
+        w.Service.SetWindowActive(false); // another program is in front
+        w.Answer = () => View(3);
+        w.Advance(4);
+        Assert.Equal([RemoteAiNotice.ReplyReady], w.Notices);
+        w.Service.SetWindowActive(true);
+        Assert.Equal(0, w.Service.UnreadSessions);
+    }
+
+    [Fact]
+    public async Task No_notice_and_no_polling_when_notifications_are_off()
+    {
+        var w = await LeftWhileBusyAsync(notifications: false);
+        w.Answer = () => View(2);
+        w.Advance(600);
+        Assert.Empty(w.Views);
+        w.Service.SetWindowActive(false);
+        w.Service.SetTabVisible(true);
+        Assert.Empty(w.Notices);
+    }
+
+    [Fact]
+    public async Task Page_unloaded_still_raises_notices()
+    {
+        var w = await LeftWhileBusyAsync();
+        w.Service.ResetPage();
+        w.Messages.Clear();
+        w.Answer = () => View(2);
+        w.Advance(15);
+        Assert.Equal([RemoteAiNotice.ReplyReady], w.Notices);
+        Assert.Empty(w.Messages); // nobody would read them
+    }
+
+    [Fact]
+    public async Task A_page_that_comes_back_gets_what_it_missed()
+    {
+        var w = await LeftWhileBusyAsync();
+        w.Messages.Clear();
+        w.Answer = () => View(2, busy: true);
+        w.Advance(15);
+        Assert.Empty(w.Messages); // a suspended page could lose it
+        w.Service.SetTabVisible(true);
+        Assert.Equal([("", 1L), ("a", 1L)], w.Views);
+        Assert.Single(w.Of("view"));
+    }
+
+    [Fact]
+    public async Task Coming_back_during_a_background_request_still_updates_the_page()
+    {
+        var w = await LeftWhileBusyAsync();
+        w.Hold = true;
+        w.Advance(15);
+        w.Service.SetTabVisible(true);
+        w.Release(0, View(2));
+        await Task.Yield();
+        Assert.Equal([("", 1L), ("a", 1L)], w.Views);
+    }
+
+    [Fact]
+    public void Turning_the_bell_on_asks_once_whether_something_is_pending()
+    {
+        var w = new World { Answer = () => View(1) with { Approvals = [new("q1", "a", "x")] } };
+        w.Service.NotificationsEnabled = true;
+        w.Service.NotificationsEnabled = true;
+        w.Advance(TimeSpan.FromHours(1));
+        Assert.Equal([("", 0L)], w.Views);
+        Assert.Equal([RemoteAiNotice.ApprovalNeeded], w.Notices);
+    }
+
+    [Fact]
+    public async Task A_page_opened_while_hidden_asks_when_it_is_shown()
+    {
+        var w = new World();
+        await w.Service.OpenSessionAsync("a");
+        Assert.Empty(w.Views);
+        w.Service.SetTabVisible(true);
+        Assert.Equal([("a", 0L)], w.Views);
+    }
+
+    [Fact]
+    public async Task A_late_send_result_does_not_poll_for_a_finished_command()
+    {
+        var w = await new World { Answer = () => View(1, busy: true) }.OpenedAsync();
+        var slow = new TaskCompletionSource<SubmitResult>();
+        w.Accept = _ => slow.Task;
+        var send = w.Service.SendAsync(Hello());
+        w.Answer = () => View(2); // sent, run and finished before its own answer arrives
+        w.Advance(4);
+        slow.SetResult(new SubmitResult { CommandId = "cmd-00000001", SessionId = "a", Status = "PENDING" });
+        await send;
+        w.Answer = () => Unchanged(2);
+        w.Advance(4);
+        int views = w.Views.Count;
+        w.Advance(600);
+        Assert.Equal(views, w.Views.Count);
     }
 
     [Fact]

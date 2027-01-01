@@ -29,6 +29,9 @@ public sealed class NotificationService
     // Fired on the UI thread whenever a tab's badge count changes (appId, count)
     public event Action<string, int>? TabBadgeChanged;
 
+    // Fired on the UI thread when the user clicks a notice of the app itself (appId)
+    public event Action<string>? TabRequested;
+
     // Singleton
     private static readonly Lazy<NotificationService> _instance = new(() => new NotificationService());
     public static NotificationService Instance => _instance.Value;
@@ -52,6 +55,8 @@ public sealed class NotificationService
     private static extern bool IsIconic(IntPtr hWnd);
 
     private const int SW_RESTORE = 9;
+
+    private const string ActionOpenTab = "openTab";
 
     // A toast payload is limited to 5 KB
     private const int MaxToastTextLength = 500;
@@ -85,6 +90,9 @@ public sealed class NotificationService
             ShowWindow(_hwnd, SW_RESTORE);
 
         SetForegroundWindow(_hwnd);
+
+        if (args.Arguments.TryGetValue("action", out var action) && action == ActionOpenTab && args.Arguments.TryGetValue("appId", out var appId))
+            _dispatcherQueue?.TryEnqueue(() => TabRequested?.Invoke(appId));
     }
 
     public void SetActiveTab(string appId) => _activeTabAppId = appId;
@@ -140,6 +148,24 @@ public sealed class NotificationService
 
         if (GetNotificationMode() != NotificationModeSilent)
             ShowToast(appId, title, body, icon);
+    }
+
+    /// <summary>
+    /// A notice of the app itself. Clicking it opens the tab.
+    /// </summary>
+    public void ShowNotice(string appId, string text)
+    {
+        if (_isWindowActive || GetNotificationMode() == NotificationModeSilent) return;
+
+        try
+        {
+            var builder = new AppNotificationBuilder().AddArgument("appId", appId).AddArgument("action", ActionOpenTab).AddText(SanitizeToastText(text));
+            AppNotificationManager.Default.Show(builder.BuildNotification());
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[NotificationService] ShowNotice error: {ex.Message}", ex);
+        }
     }
 
     private static string GetNotificationMode() => AppSettings.Get(NotificationModeKey) ?? NotificationModeToast;

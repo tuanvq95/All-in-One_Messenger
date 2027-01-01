@@ -34,6 +34,8 @@ public sealed partial class ClaudePage : WebViewPageBase
     {
         Content = _host;
         _service.MessageForPage += PostToPage;
+        _service.NoticeRaised += ShowNotice;
+        NotificationService.Instance.SetSession(AppId, true); // there is no login
         RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => UpdateVisibility());
     }
 
@@ -47,10 +49,11 @@ public sealed partial class ClaudePage : WebViewPageBase
         UpdateVisibility();
     }
 
-    /// <summary>
-    /// Call when the user comes back to the window.
-    /// </summary>
-    public void OnWindowActivated() => _ = _service.ResumeAsync();
+    public void SetWindowActive(bool active)
+    {
+        _service.SetWindowActive(active);
+        if (active) _ = _service.ResumeAsync();
+    }
 
     /// <summary>
     /// Call after the link or the token has changed.
@@ -58,6 +61,7 @@ public sealed partial class ClaudePage : WebViewPageBase
     public void Reconnect()
     {
         _service.Reconnect();
+        NotificationService.Instance.ClearBadge(AppId);
         PostConfig();
     }
 
@@ -70,6 +74,35 @@ public sealed partial class ClaudePage : WebViewPageBase
             ? new RemoteAiClient(_http, url, token)
             : null;
     }
+    #endregion
+
+    #region Notifications
+    /// <summary>The service watches for replies, so the page is not needed for that.</summary>
+    public override bool KeepsPageLoaded => false;
+
+    protected override void OnSwitchesChanged()
+    {
+        bool enabled = NotificationsEnabled && IsTabEnabled;
+        if (_service.NotificationsEnabled == enabled) return;
+
+        _service.NotificationsEnabled = enabled;
+        if (!enabled) NotificationService.Instance.ClearBadge(AppId);
+    }
+
+    /// <summary>
+    /// The text must not say anything about the conversation.
+    /// </summary>
+    private void ShowNotice(RemoteAiNotice notice)
+    {
+        string text = notice == RemoteAiNotice.ApprovalNeeded ? "cần bạn duyệt" : "có phản hồi mới";
+        NotificationService.Instance.ShowNotice(AppId, $"{GetTabName()}: {text}");
+        UpdateBadge();
+    }
+
+    private void UpdateBadge() => NotificationService.Instance.SetBadgeDirect(AppId, _service.UnreadSessions);
+
+    private static string GetTabName() =>
+        AppSettings.GetCustomServers().FirstOrDefault(s => s.Id == AppConst.TabClaude)?.Name ?? AppConst.AppIdClaude;
     #endregion
 
     #region Page
@@ -88,6 +121,7 @@ public sealed partial class ClaudePage : WebViewPageBase
     {
         base.Unload();
         _service.ResetPage();
+        if (_service.UnreadSessions > 0) UpdateBadge(); // closing the page clears it
     }
 
     protected override bool CanOpenExternally(string uri) => PageMessage.IsWebLink(uri);
@@ -135,8 +169,7 @@ public sealed partial class ClaudePage : WebViewPageBase
 
     private void PostConfig()
     {
-        string name = AppSettings.GetCustomServers().FirstOrDefault(s => s.Id == AppConst.TabClaude)?.Name ?? AppConst.AppIdClaude;
-        PostToPage(JsonSerializer.Serialize(new { type = "config", name, configured = Connect() is not null }));
+        PostToPage(JsonSerializer.Serialize(new { type = "config", name = GetTabName(), configured = Connect() is not null }));
     }
 
     private void PostToPage(string json)

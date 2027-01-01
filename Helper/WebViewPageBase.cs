@@ -22,6 +22,8 @@ public abstract class WebViewPageBase : Page
     private string? _notificationScriptId;
     private bool _reloadPending = false;
     private DateTime _lastUsedAt = DateTime.UtcNow;
+    private bool _notificationsEnabled = false;
+    private bool _isTabEnabled = true;
 
     public bool IsReady => _isReady;
 
@@ -38,11 +40,25 @@ public abstract class WebViewPageBase : Page
     public abstract string AppId { get; }
     public abstract Uri StartUri { get; }
 
+    /// <summary>The bell of this tab in the settings.</summary>
+    public bool NotificationsEnabled
+    {
+        get => _notificationsEnabled;
+        set { _notificationsEnabled = value; OnSwitchesChanged(); }
+    }
+
     /// <summary>True: stays loaded in the background to receive notifications. False: only loaded while in use.</summary>
-    public bool NotificationsEnabled { get; set; }
+    public virtual bool KeepsPageLoaded => NotificationsEnabled;
 
     /// <summary>False when the user has hidden this tab from the menu.</summary>
-    public bool IsTabEnabled { get; set; } = true;
+    public bool IsTabEnabled
+    {
+        get => _isTabEnabled;
+        set { _isTabEnabled = value; OnSwitchesChanged(); }
+    }
+
+    /// <summary>Called after NotificationsEnabled or IsTabEnabled has been set.</summary>
+    protected virtual void OnSwitchesChanged() { }
 
     private TypedEventHandler<object, WindowVisibilityChangedEventArgs>? _visibilityHandler;
 
@@ -144,7 +160,7 @@ public abstract class WebViewPageBase : Page
     private void ReloadWithSettings()
     {
         Unload();
-        if (Visibility == Visibility.Visible || NotificationsEnabled) _ = LoadAsync();
+        if (Visibility == Visibility.Visible || KeepsPageLoaded) _ = LoadAsync();
     }
 
     private async Task StopNotificationsAsync(CoreWebView2 core)
@@ -182,7 +198,7 @@ public abstract class WebViewPageBase : Page
 
         try
         {
-            if (NotificationsEnabled)
+            if (KeepsPageLoaded)
             {
                 // Do not suspend: a suspended page stops its timers and can miss new messages.
                 // Low only trims memory, scripts keep running.
@@ -194,7 +210,7 @@ public abstract class WebViewPageBase : Page
                 // The WebView only becomes invisible some time after the page is collapsed;
                 // suspending before that always fails with ERROR_INVALID_STATE.
                 await Task.Delay(SuspendDelay);
-                if (_webView?.CoreWebView2 != core || NotificationsEnabled || Visibility == Visibility.Visible) return;
+                if (_webView?.CoreWebView2 != core || KeepsPageLoaded || Visibility == Visibility.Visible) return;
 
                 if (!IsBusy(core) && !core.IsSuspended) await core.TrySuspendAsync();
             }
@@ -216,7 +232,7 @@ public abstract class WebViewPageBase : Page
     /// </summary>
     public void UnloadIfIdle(TimeSpan idleTime)
     {
-        if (_webView is null || NotificationsEnabled) return;
+        if (_webView is null || KeepsPageLoaded) return;
 
         if (Visibility == Visibility.Visible || (_webView.CoreWebView2 is { } core && IsBusy(core)))
         {
