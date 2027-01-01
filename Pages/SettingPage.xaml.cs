@@ -133,9 +133,27 @@ public sealed partial class SettingPage : Page
         foreach (var server in servers)
             CustomServers.Add(server);
 
+        ShowNotificationNotice();
+
         VersionText.Text = $"Phiên bản hiện tại: {GetCurrentVersion()}";
         _isLoading = false;
     }
+
+    /// <summary>
+    /// Notifications used to be on for every site. Tell people who update, until they close the notice.
+    /// </summary>
+    private void ShowNotificationNotice()
+    {
+        if (AppSettings.Get(AppConst.NotificationNoticeKey) is not null) return;
+
+        if (AppSettings.HadSettingsAtStartup)
+            NotificationNotice.IsOpen = true;
+        else
+            AppSettings.Set(AppConst.NotificationNoticeKey, "1");
+    }
+
+    private void NotificationNotice_Closed(InfoBar sender, InfoBarClosedEventArgs args)
+        => AppSettings.Set(AppConst.NotificationNoticeKey, "1");
 
     /// <summary>
     /// Event: change mode notification.
@@ -239,11 +257,11 @@ public sealed partial class SettingPage : Page
     }
 
     /// <summary>
-    /// Event: Switch between always running and loading only when opened
+    /// Event: Turn the notifications of a site on or off
     /// </summary>
     /// <param name="sender"></param>
     /// <param name="e"></param>
-    private void RunModeToggle_Click(object sender, RoutedEventArgs e)
+    private void NotificationsToggle_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not ToggleButton btn || btn.Tag is not string id) return;
 
@@ -251,9 +269,9 @@ public sealed partial class SettingPage : Page
         var saved = servers.FirstOrDefault(s => s.Id == id);
         if (saved is null) return;
 
-        saved.KeepRunning = btn.IsChecked == true;
+        saved.NotificationsEnabled = btn.IsChecked == true;
         AppSettings.SaveCustomServers(servers);
-        App.MainWindow?.ApplyRunModes(servers);
+        App.MainWindow?.ApplyServerSettings(servers);
     }
 
     /// <summary>

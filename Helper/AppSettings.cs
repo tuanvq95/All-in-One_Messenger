@@ -32,6 +32,9 @@ internal static class AppSettings
         "AllinOneMessenger",
         "ServerIcons");
 
+    /// <summary>True when the app has been used before this start.</summary>
+    public static bool HadSettingsAtStartup { get; } = File.Exists(_settingsFile);
+
     private static readonly Dictionary<string, string> _cache = Load();
 
     /// <summary>

@@ -88,9 +88,9 @@ public sealed partial class MainWindow : Window
                 NavView.MenuItems.Add(tab.MenuItem);
             }
             else
-                AddCustomServerTab(server, load: false);
+                AddCustomServerTab(server);
         }
-        SetRunModes(servers);
+        SetServerSettings(servers);
 
         WebViewProfileHelper.CleanupUnusedProfiles(
             servers.Select(s => s.Id),
@@ -163,7 +163,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Load the tabs that must keep running one by one, so they do not compete for CPU, disk and RAM.
+    /// Load the tabs that receive notifications one by one, so they do not compete for CPU, disk and RAM.
     /// </summary>
     private async Task LoadBackgroundTabsAsync()
     {
@@ -176,7 +176,7 @@ public sealed partial class MainWindow : Window
         {
             // Check again each time: the user may have removed, hidden or changed the tab meanwhile
             if (!_tabs.TryGetValue(tag, out var entry) || entry.Page is not WebViewPageBase page) continue;
-            if (!page.IsTabEnabled || !page.KeepRunning || page.WebView is not null) continue;
+            if (!page.IsTabEnabled || !page.NotificationsEnabled || page.WebView is not null) continue;
 
             await Task.WhenAny(page.LoadAsync(), Task.Delay(BackgroundLoadTimeout));
         }
@@ -412,13 +412,15 @@ public sealed partial class MainWindow : Window
 
     #region Events on the menu
 
-    internal void AddCustomServerTab(CustomServerInfo info, bool load = true)
+    internal void AddCustomServerTab(CustomServerInfo info)
     {
         if (_tabs.ContainsKey(info.Id)) return;
 
         var page = new CustomServerPage(info)
         {
-            Visibility = Visibility.Collapsed
+            Visibility = Visibility.Collapsed,
+            IsTabEnabled = info.IsEnabled,
+            NotificationsEnabled = info.NotificationsEnabled
         };
         ContentGrid.Children.Add(page);
 
@@ -434,29 +436,27 @@ public sealed partial class MainWindow : Window
 
         _customPages[info.Id] = page;
         _tabs[info.Id] = (page, info.Id, null!);
-
-        if (load) _ = page.LoadAsync();
     }
 
     /// <summary>
-    /// Copy the run mode and the hidden state from the settings to the tabs.
+    /// Copy the notification switch and the hidden state from the settings to the tabs.
     /// </summary>
-    private void SetRunModes(IEnumerable<CustomServerInfo> servers)
+    private void SetServerSettings(IEnumerable<CustomServerInfo> servers)
     {
         foreach (var server in servers)
         {
             if (!_tabs.TryGetValue(server.Id, out var entry) || entry.Page is not WebViewPageBase page) continue;
             page.IsTabEnabled = server.IsEnabled;
-            page.KeepRunning = server.KeepRunning;
+            page.NotificationsEnabled = server.NotificationsEnabled;
         }
     }
 
     /// <summary>
-    /// Apply changed settings immediately: close hidden tabs, load the ones that must keep running.
+    /// Apply changed settings immediately: close hidden tabs, load the ones that receive notifications.
     /// </summary>
-    internal void ApplyRunModes(IEnumerable<CustomServerInfo> servers)
+    internal void ApplyServerSettings(IEnumerable<CustomServerInfo> servers)
     {
-        SetRunModes(servers);
+        SetServerSettings(servers);
         foreach (var page in GetPages())
         {
             if (!page.IsTabEnabled)
@@ -465,7 +465,7 @@ public sealed partial class MainWindow : Window
                 continue;
             }
 
-            if (page.KeepRunning) _ = page.LoadAsync();
+            if (page.NotificationsEnabled) _ = page.LoadAsync();
             if (page.Visibility != Visibility.Visible) _ = page.EnterBackgroundAsync();
         }
     }
@@ -643,7 +643,7 @@ public sealed partial class MainWindow : Window
 
         // Refresh tooltip shortcut number
         UpdateNavItemTooltips();
-        ApplyRunModes(servers);
+        ApplyServerSettings(servers);
     }
 
     private static IconElement BuildIcon(CustomServerInfo s)

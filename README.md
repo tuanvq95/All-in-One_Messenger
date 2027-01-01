@@ -15,7 +15,7 @@
 - **Mica backdrop**: Hiệu ứng trong suốt Mica của Windows 11.
 - **Tự động lưu cài đặt**: Toàn bộ cài đặt (theme, chế độ thông báo, danh sách server tùy chỉnh) được lưu vào `%LOCALAPPDATA%\AllMessenger\settings.json`.
 - **Khởi động nhanh**: Màn hình chờ hiện trong lúc các tab tải, tối đa 10 giây. Tab dùng gần nhất được tải trước, tab nào chưa xong thì tải tiếp ở chế độ nền.
-- **Tiết kiệm RAM theo từng tab**: Trong Cài đặt, chọn biểu tượng chuông (luôn chạy nền, có thông báo) hoặc biểu tượng trăng (chỉ tải khi mở, tự đóng sau 10 phút không dùng, không có thông báo khi đã đóng). Tab đã ẩn không được tải.
+- **Tiết kiệm RAM theo từng tab**: Trong Cài đặt, bật chuông để web nhận thông báo và luôn chạy nền. Chuông tắt (mặc định): không có thông báo, chỉ tải khi mở, tự đóng sau 10 phút không dùng. Tab đã ẩn không được tải.
 - **Cập nhật phiên bản**: Màn hình setting có thể kiểm tra phiên bản mới nhất và chọn dowload về.
 
 ---

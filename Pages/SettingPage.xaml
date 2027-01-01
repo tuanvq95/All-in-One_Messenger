@@ -15,6 +15,11 @@
                 <!-- Page Title -->
                 <TextBlock Text="Cài đặt" FontSize="28" FontWeight="SemiBold"/>
 
+                <InfoBar x:Name="NotificationNotice"
+                         Severity="Informational"
+                         Closed="NotificationNotice_Closed"
+                         Message="Thông báo hiện tắt cho mọi web. Bật chuông ở web bạn muốn nhận thông báo."/>
+
                 <!-- ── Notification ── -->
                 <Border Padding="16 12"
                         CornerRadius="8"
@@ -78,7 +83,7 @@
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"/>
 
-                        <TextBlock Text="Biểu tượng chuông: luôn chạy nền để nhận thông báo. Biểu tượng trăng: chỉ tải khi mở và tự đóng sau 10 phút không dùng để tiết kiệm RAM."
+                        <TextBlock Text="Chuông bật: nhận thông báo và luôn chạy nền. Chuông tắt: chỉ tải khi mở, tự đóng sau 10 phút không dùng để tiết kiệm RAM."
                                    FontSize="13"
                                    Padding="12 0"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -176,14 +181,14 @@
                                             </Button>
 
                                             <ToggleButton Tag="{x:Bind Id}"
-                                                          x:Name="RunModeToggle"
-                                                          Click="RunModeToggle_Click"
-                                                          IsChecked="{x:Bind KeepRunning, Mode=TwoWay}"
+                                                          x:Name="NotificationsToggle"
+                                                          Click="NotificationsToggle_Click"
+                                                          IsChecked="{x:Bind NotificationsEnabled, Mode=TwoWay}"
                                                           Style="{StaticResource TitleBarToggleButtonStyle}"
-                                                          AutomationProperties.Name="Luôn chạy nền"
-                                                          ToolTipService.ToolTip="{x:Bind GetTooltipForRunMode(KeepRunning), Mode=OneWay}">
+                                                          AutomationProperties.Name="Nhận thông báo"
+                                                          ToolTipService.ToolTip="{x:Bind GetTooltipForNotifications(NotificationsEnabled), Mode=OneWay}">
                                                 <FontIcon FontSize="16"
-                                                          Glyph="{x:Bind GetIconForRunMode(KeepRunning), Mode=OneWay}"
+                                                          Glyph="{x:Bind GetIconForNotifications(NotificationsEnabled), Mode=OneWay}"
                                                           FontFamily="Segoe MDL2 Assets"/>
                                             </ToggleButton>
 

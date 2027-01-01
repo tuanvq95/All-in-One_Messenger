@@ -37,7 +37,7 @@ public abstract class WebViewPageBase : Page
     public abstract Uri StartUri { get; }
 
     /// <summary>True: stays loaded in the background to receive notifications. False: only loaded while in use.</summary>
-    public bool KeepRunning { get; set; } = true;
+    public bool NotificationsEnabled { get; set; }
 
     /// <summary>False when the user has hidden this tab from the menu.</summary>
     public bool IsTabEnabled { get; set; } = true;
@@ -110,7 +110,7 @@ public abstract class WebViewPageBase : Page
     }
 
     /// <summary>
-    /// Call after the tab is hidden, or when KeepRunning changes while it is hidden.
+    /// Call after the tab is hidden, or when NotificationsEnabled changes while it is hidden.
     /// </summary>
     public async Task EnterBackgroundAsync()
     {
@@ -118,7 +118,7 @@ public abstract class WebViewPageBase : Page
 
         try
         {
-            if (KeepRunning)
+            if (NotificationsEnabled)
             {
                 // Do not suspend: a suspended page stops its timers and can miss new messages.
                 // Low only trims memory, scripts keep running.
@@ -130,7 +130,7 @@ public abstract class WebViewPageBase : Page
                 // The WebView only becomes invisible some time after the page is collapsed;
                 // suspending before that always fails with ERROR_INVALID_STATE.
                 await Task.Delay(SuspendDelay);
-                if (_webView?.CoreWebView2 != core || KeepRunning || Visibility == Visibility.Visible) return;
+                if (_webView?.CoreWebView2 != core || NotificationsEnabled || Visibility == Visibility.Visible) return;
 
                 if (!IsBusy(core) && !core.IsSuspended) await core.TrySuspendAsync();
             }
@@ -148,11 +148,11 @@ public abstract class WebViewPageBase : Page
     }
 
     /// <summary>
-    /// Unload a tab that is not kept running and has not been used for the given time.
+    /// Unload a tab that does not wait for notifications and has not been used for the given time.
     /// </summary>
     public void UnloadIfIdle(TimeSpan idleTime)
     {
-        if (_webView is null || KeepRunning) return;
+        if (_webView is null || NotificationsEnabled) return;
 
         if (Visibility == Visibility.Visible || (_webView.CoreWebView2 is { } core && IsBusy(core)))
         {

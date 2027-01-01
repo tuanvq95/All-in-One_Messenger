@@ -32,6 +32,10 @@
     <SatelliteResourceLanguages>en-US;vi</SatelliteResourceLanguages>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <PropertyGroup>
+    <!-- The test project lives inside this folder -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**</DefaultItemExcludes>
+  </PropertyGroup>
   <ItemGroup>
     <None Remove="Pages\MessengerPage.xaml" />
     <None Remove="Pages\SettingPage.xaml" />

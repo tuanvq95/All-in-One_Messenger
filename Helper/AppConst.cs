@@ -11,6 +11,9 @@ public static class AppConst
     // ── Startup ──────────────────────────────────────────────────────────────
     public const string LastTabKey = "LastTab";
 
+    // ── Notifications ────────────────────────────────────────────────────────
+    public const string NotificationNoticeKey = "NotificationNoticeShown";
+
     // ── App IDs ──────────────────────────────────────────────────────────────
     public const string AppIdZalo = "Zalo";
     public const string AppIdTeams = "Teams";
