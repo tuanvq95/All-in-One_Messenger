@@ -124,7 +124,7 @@
                                                 VerticalAlignment="Center">
                                             <Grid>
                                                 <FontIcon x:Name="GlyphIcon"
-                                                          x:Load="{x:Bind IsGlyphIcon}"
+                                                          x:Load="{x:Bind IsGlyphIcon, Mode=OneWay}"
                                                           Glyph="{x:Bind IconName, Mode=OneWay}"
                                                           FontFamily="Segoe MDL2 Assets"
                                                           FontSize="16"
@@ -133,7 +133,7 @@
                                                           VerticalAlignment="Center"/>
 
                                                 <Image x:Name="ImageIcon"
-                                                       x:Load="{x:Bind IsImageIcon}"
+                                                       x:Load="{x:Bind IsImageIcon, Mode=OneWay}"
                                                        Width="28" Height="28"
                                                        Stretch="UniformToFill"
                                                        HorizontalAlignment="Center"
@@ -147,6 +147,7 @@
                                             <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontWeight="SemiBold" FontSize="13"/>
                                             <TextBlock Text="{x:Bind Url, Mode=OneWay}"
                                                        FontSize="12"
+                                                       Visibility="{x:Bind GetUrlVisibility(Url), Mode=OneWay}"
                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                        TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
@@ -162,7 +163,7 @@
                                                     Click="EditServer_Click"
                                                     ToolTipService.ToolTip="Chỉnh sửa server"
                                                     Style="{ThemeResource SubtleButtonStyle}"
-                                                    Visibility="{x:Bind GetCustomVisibility(Id)}">
+                                                    Visibility="{x:Bind GetEditVisibility(Id)}">
                                                 <FontIcon FontFamily="Segoe MDL2 Assets"
                                                           Glyph="&#xE70F;"
                                                           FontSize="14"
@@ -222,6 +223,50 @@
                             </StackPanel>
                         </Button>
 
+                    </StackPanel>
+                </Border>
+
+                <!-- ── Connection to computer A, only while the Claude tab is on ── -->
+                <Border x:Name="RemoteAiCard"
+                        Visibility="Collapsed"
+                        Padding="20 16"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        HorizontalAlignment="Stretch"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <StackPanel Spacing="12">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Kết nối máy A"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"/>
+                            <TextBlock Text="Dùng cho tab Claude. Lấy link Web App và CLIENT_TOKEN trong Apps Script. Mã được mã hóa và chỉ dùng được trên máy này."
+                                       FontSize="13"
+                                       Padding="12 0"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+
+                        <TextBox x:Name="RemoteAiUrlBox"
+                                 Margin="12 0"
+                                 Header="Link Web App"
+                                 PlaceholderText="https://script.google.com/macros/s/.../exec"
+                                 IsSpellCheckEnabled="False"
+                                 LostFocus="RemoteAiBox_LostFocus"/>
+
+                        <PasswordBox x:Name="RemoteAiTokenBox"
+                                     Margin="12 0"
+                                     Header="Mã (CLIENT_TOKEN)"
+                                     LostFocus="RemoteAiBox_LostFocus"/>
+
+                        <StackPanel Orientation="Horizontal" Spacing="12" Margin="12 0">
+                            <Button x:Name="RemoteAiCheckButton"
+                                    Content="Kiểm tra kết nối"
+                                    Click="RemoteAiCheck_Click"/>
+                            <ProgressRing x:Name="RemoteAiRing" IsActive="False" Width="20" Height="20"/>
+                        </StackPanel>
+
+                        <InfoBar x:Name="RemoteAiStatus" Margin="12 0" IsClosable="False"/>
                     </StackPanel>
                 </Border>
 

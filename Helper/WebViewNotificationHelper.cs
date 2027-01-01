@@ -84,12 +84,10 @@ public static class WebViewNotificationHelper
     /// Automatically forward to NotificationService if the message is in the correct format.
     /// </summary>
     /// <param name="appId">For example: "Teams", "Messenger", "Zalo"</param>
-    public static void HandleWebMessage(string appId, CoreWebView2WebMessageReceivedEventArgs e)
+    public static void HandleWebMessage(string appId, string raw)
     {
         try
         {
-            string raw = e.TryGetWebMessageAsString();
-
             using var doc = JsonDocument.Parse(raw);
             var root = doc.RootElement;
 

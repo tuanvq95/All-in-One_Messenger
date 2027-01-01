@@ -123,11 +123,13 @@ public partial class CustomServerInfo : INotifyPropertyChanged
             ? "Đang nhận thông báo và luôn chạy nền. Nhấn để tắt."
             : "Không nhận thông báo, chỉ tải khi mở. Nhấn để bật.";
 
-    private static bool IsDefaultServer(string id) => id switch
+    /// <summary>Built-in tabs are recognized by id: the user can give any name to a tab.</summary>
+    internal static bool IsDefaultServer(string id) => id switch
     {
         AppConst.TabZalo => true,
         AppConst.TabTeams => true,
         AppConst.TabMessenger => true,
+        AppConst.TabClaude => true,
         _ => false
     };
 

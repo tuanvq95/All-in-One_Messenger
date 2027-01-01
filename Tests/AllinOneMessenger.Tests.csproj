@@ -17,7 +17,9 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Helper\AppConst.cs" Link="App\AppConst.cs" />
+    <Compile Include="..\Helper\ServerIcon.cs" Link="App\ServerIcon.cs" />
     <Compile Include="..\Models\CustomServerInfo.cs" Link="App\CustomServerInfo.cs" />
+    <Compile Include="..\Models\DefaultServers.cs" Link="App\DefaultServers.cs" />
     <Compile Include="..\Services\RemoteAi\*.cs" LinkBase="App\RemoteAi" />
   </ItemGroup>
 </Project>

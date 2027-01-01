@@ -71,6 +71,7 @@ public sealed partial class MainWindow : Window
             [AppConst.TabZalo] = (ZaloPage, AppConst.AppIdZalo, ZaloTab),
             [AppConst.TabTeams] = (TeamsPage, AppConst.AppIdTeams, TeamsTab),
             [AppConst.TabMessenger] = (MessengerPage, AppConst.AppIdMessenger, MessengerTab),
+            [AppConst.TabClaude] = (ClaudePage, AppConst.AppIdClaude, ClaudeTab),
             [AppConst.TabSettings] = (SettingPage, string.Empty, null!),
         };
 
@@ -78,11 +79,10 @@ public sealed partial class MainWindow : Window
         var servers = AppSettings.GetCustomServers().OrderBy(s => s.Order).ToList();
         foreach (var server in servers)
         {
-            if (server.Name.Equals(AppConst.AppIdZalo) || server.Name.Equals(AppConst.AppIdTeams) || server.Name.Equals(AppConst.AppIdMessenger))
+            if (CustomServerInfo.IsDefaultServer(server.Id))
             {
-                var tab = _tabs.FirstOrDefault(x => x.Value.AppId == server.Name).Value;
-                if (tab.MenuItem == null) continue;
-
+                var tab = _tabs[server.Id];
+                if (server.Id == AppConst.TabClaude) SetNameAndIcon(tab.MenuItem, server);
                 tab.MenuItem.Visibility = server.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
                 if (tab.Page is WebViewPageBase page)
                 {
@@ -98,7 +98,7 @@ public sealed partial class MainWindow : Window
 
         WebViewProfileHelper.CleanupUnusedProfiles(
             servers.Select(s => s.Id),
-            exclude: [AppConst.AppIdTeams, AppConst.AppIdMessenger, AppConst.AppIdZalo]
+            exclude: [AppConst.AppIdTeams, AppConst.AppIdMessenger, AppConst.AppIdZalo, AppConst.AppIdClaude]
         );
 
         // InitializeWindow
@@ -248,6 +248,7 @@ public sealed partial class MainWindow : Window
         AppConst.AppIdZalo => ZaloPage,
         AppConst.AppIdTeams => TeamsPage,
         AppConst.AppIdMessenger => MessengerPage,
+        AppConst.AppIdClaude => ClaudePage,
         _ => _customPages.TryGetValue(appId, out var p) ? p : null
     };
 
@@ -502,12 +503,17 @@ public sealed partial class MainWindow : Window
         .FirstOrDefault(i => i.Tag?.ToString() == id);
         if (navItem is not null)
         {
-            navItem.Content = server.Name;
-            navItem.Icon = BuildIcon(server);
-            ToolTipService.SetToolTip(navItem, server.Name);
+            SetNameAndIcon(navItem, server);
+            UpdateNavItemTooltips();
         }
         if (_customPages.TryGetValue(id, out var page))
             page.NavigateTo(url);
+    }
+
+    private static void SetNameAndIcon(NavigationViewItem item, CustomServerInfo server)
+    {
+        item.Content = server.Name;
+        item.Icon = BuildIcon(server);
     }
 
     internal async void NavigateToSettings()
@@ -610,12 +616,11 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void RebuildCustomNavItems()
     {
-        var fixedTags = new HashSet<string> { "MessengerPage", "ZaloPage", "TeamsPage" };
         var servers = SettingPage.CustomServers.ToList();
 
-        // Delete old custom item + hide/show 3 default tabs based on IsEnable, in one iteration
+        // Delete old custom item + hide/show the default tabs based on IsEnable, in one iteration
         var fixedItems = NavView.MenuItems.OfType<NavigationViewItem>()
-            .Where(i => fixedTags.Contains(i.Tag?.ToString() ?? string.Empty))
+            .Where(i => CustomServerInfo.IsDefaultServer(i.Tag?.ToString() ?? string.Empty))
             .ToDictionary(i => i.Tag?.ToString() ?? String.Empty, i => i);
 
         NavView.MenuItems.Clear();
@@ -623,6 +628,7 @@ public sealed partial class MainWindow : Window
         {
             if (fixedItems.TryGetValue(s.Id, out var fixedItem))
             {
+                if (s.Id == AppConst.TabClaude) SetNameAndIcon(fixedItem, s);
                 fixedItem.Visibility = s.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
                 NavView.MenuItems.Add(fixedItem);
                 continue;
@@ -646,8 +652,9 @@ public sealed partial class MainWindow : Window
 
     private static IconElement BuildIcon(CustomServerInfo s)
     {
-        if (s.IconType == IconType.Image && File.Exists(s.IconName))
-            return new ImageIcon { Source = new BitmapImage(new Uri(s.IconName, UriKind.Absolute)) };
+        string path = ServerIcon.ResolvePath(s.IconName);
+        if (s.IconType == IconType.Image && File.Exists(path))
+            return new ImageIcon { Source = new BitmapImage(new Uri(path, UriKind.Absolute)) };
         return new FontIcon
         {
             FontFamily = new FontFamily("Segoe MDL2 Assets"),

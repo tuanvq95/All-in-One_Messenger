@@ -213,13 +213,18 @@ public abstract class WebViewPageBase : Page
             ConfigureWebView(core, webView);
 
             // Changing the switch reloads the tab, so the value stays the same for this WebView
-            bool notificationsEnabled = NotificationsEnabled;
+            bool notificationsEnabled = UsesSiteScripts && NotificationsEnabled;
 
             core.PermissionRequested += (s, a) =>
                 WebViewNotificationHelper.HandlePermissionRequest(a, notificationsEnabled);
 
             core.WebMessageReceived += (s, e) =>
-                WebViewNotificationHelper.HandleWebMessage(AppId, e);
+            {
+                string raw;
+                try { raw = e.TryGetWebMessageAsString(); }
+                catch (ArgumentException) { return; } // the website sent something else than text
+                OnWebMessage(raw);
+            };
 
             core.DownloadStarting += (s, e) => TrackDownload(webView, e.DownloadOperation);
 
@@ -267,6 +272,16 @@ public abstract class WebViewPageBase : Page
                 _activeDownloads--;
         };
     }
+
+    /// <summary>
+    /// False for a page of the app itself: it does not need the scripts that read notifications out of a website.
+    /// </summary>
+    protected virtual bool UsesSiteScripts => true;
+
+    /// <summary>
+    /// Called for every text message sent by the page.
+    /// </summary>
+    protected virtual void OnWebMessage(string raw) => WebViewNotificationHelper.HandleWebMessage(AppId, raw);
 
     /// <summary>
     /// Override to add page-specific logic (e.g., session detector, special configuration).

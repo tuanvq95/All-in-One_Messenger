@@ -1,4 +1,5 @@
-﻿using Microsoft.UI.Xaml;
+﻿using All_in_One_Messenger.Helper;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System;
@@ -20,7 +21,8 @@ public partial class CustomServerInfo
         {
             if (!IsImageIcon) return null;
 
-            if (File.Exists(IconName) && Uri.TryCreate(IconName, UriKind.Absolute, out var uri))
+            var path = ServerIcon.ResolvePath(IconName);
+            if (File.Exists(path) && Uri.TryCreate(path, UriKind.Absolute, out var uri))
                 return new BitmapImage(uri);
             return null;
         }
@@ -29,6 +31,14 @@ public partial class CustomServerInfo
     /// <summary>Visible only for user-added (non-default) servers.</summary>
     public Visibility GetCustomVisibility(string id)
         => IsDefaultServer(id) ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>Name and logo can be changed for user-added servers and Claude.</summary>
+    public Visibility GetEditVisibility(string id)
+        => id == AppConst.TabClaude ? Visibility.Visible : GetCustomVisibility(id);
+
+    /// <summary>The Claude tab has no URL.</summary>
+    public Visibility GetUrlVisibility(string url)
+        => string.IsNullOrEmpty(url) ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>Visible only for built-in default servers.</summary>
     public Visibility GetDefaultVisibility(string id)
