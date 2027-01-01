@@ -31,7 +31,7 @@ public class RemoteAiException(RemoteAiError kind, string message) : Exception(m
 /// <summary>
 /// Talks to the Apps Script Web App. The token only travels in the request body.
 /// </summary>
-public class RemoteAiClient(HttpClient http, Uri url, string token, Func<TimeSpan, CancellationToken, Task>? delay = null)
+public class RemoteAiClient(HttpClient http, Uri url, string token, Func<TimeSpan, CancellationToken, Task>? delay = null) : IRemoteAiClient
 {
     private const int MaxSubmitAttempts = 3;
     private const int MaxRedirects = 5;

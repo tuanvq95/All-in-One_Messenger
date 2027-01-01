@@ -19,7 +19,7 @@ public static class ConnectionCheck
             return new(ConnectionLevel.Error, "Nhập link và mã trước khi kiểm tra.");
 
         if (!RemoteAiSettings.TryParseUrl(urlText, out var url))
-            return new(ConnectionLevel.Error, Describe(RemoteAiError.NotDeployed));
+            return new(ConnectionLevel.Error, Describe(new RemoteAiException(RemoteAiError.NotDeployed, "")));
 
         try
         {
@@ -30,14 +30,16 @@ public static class ConnectionCheck
         }
         catch (RemoteAiException ex)
         {
-            return new(ConnectionLevel.Error, ex.Kind == RemoteAiError.App ? ex.Message : Describe(ex.Kind));
+            return new(ConnectionLevel.Error, Describe(ex));
         }
     }
 
-    private static string Describe(RemoteAiError kind) => kind switch
+    /// <summary>What to tell the user.</summary>
+    public static string Describe(RemoteAiException ex) => ex.Kind switch
     {
         RemoteAiError.Unauthorized => "Sai mã. Lấy lại CLIENT_TOKEN trong Apps Script.",
         RemoteAiError.NotDeployed => "Link không đúng hoặc Web App chưa được deploy.",
+        RemoteAiError.App => ex.Message,
         _ => "Không kết nối được tới Google."
     };
 }
