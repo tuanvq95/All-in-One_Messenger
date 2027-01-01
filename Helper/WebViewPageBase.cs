@@ -100,6 +100,15 @@ public abstract class WebViewPageBase : Page
     }
 
     /// <summary>
+    /// Apply a changed notification switch: scripts already in the page can only be removed by loading it again.
+    /// </summary>
+    public void ReloadWithSettings()
+    {
+        Unload();
+        if (Visibility == Visibility.Visible || NotificationsEnabled) _ = LoadAsync();
+    }
+
+    /// <summary>
     /// Call after the tab becomes visible.
     /// </summary>
     public void OnShown()
@@ -203,15 +212,24 @@ public abstract class WebViewPageBase : Page
 
             ConfigureWebView(core, webView);
 
+            // Changing the switch reloads the tab, so the value stays the same for this WebView
+            bool notificationsEnabled = NotificationsEnabled;
+
             core.PermissionRequested += (s, a) =>
-                WebViewNotificationHelper.AllowNotificationPermission(s, a);
+                WebViewNotificationHelper.HandlePermissionRequest(a, notificationsEnabled);
 
             core.WebMessageReceived += (s, e) =>
                 WebViewNotificationHelper.HandleWebMessage(AppId, e);
 
             core.DownloadStarting += (s, e) => TrackDownload(webView, e.DownloadOperation);
 
-            await WebViewNotificationHelper.InjectNotificationHookAsync(core);
+            await WebViewShortcutHelper.InjectAsync(core);
+            if (notificationsEnabled)
+                await WebViewNotificationHelper.InjectNotificationHookAsync(core);
+            else
+                core.NotificationReceived += (s, e) => e.Handled = true; // keep Edge from showing its own
+
+            await WebViewNotificationHelper.ApplyPermissionsAsync(core, notificationsEnabled);
             if (_webView != webView) return;
 
             // Hook to page-specific setup (session detector, v.v.)

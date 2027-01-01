@@ -84,13 +84,17 @@ public sealed partial class MainWindow : Window
                 if (tab.MenuItem == null) continue;
 
                 tab.MenuItem.Visibility = server.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+                if (tab.Page is WebViewPageBase page)
+                {
+                    page.IsTabEnabled = server.IsEnabled;
+                    page.NotificationsEnabled = server.NotificationsEnabled;
+                }
                 NavView.MenuItems.Remove(tab.MenuItem);
                 NavView.MenuItems.Add(tab.MenuItem);
             }
             else
                 AddCustomServerTab(server);
         }
-        SetServerSettings(servers);
 
         WebViewProfileHelper.CleanupUnusedProfiles(
             servers.Select(s => s.Id),
@@ -439,33 +443,27 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Copy the notification switch and the hidden state from the settings to the tabs.
-    /// </summary>
-    private void SetServerSettings(IEnumerable<CustomServerInfo> servers)
-    {
-        foreach (var server in servers)
-        {
-            if (!_tabs.TryGetValue(server.Id, out var entry) || entry.Page is not WebViewPageBase page) continue;
-            page.IsTabEnabled = server.IsEnabled;
-            page.NotificationsEnabled = server.NotificationsEnabled;
-        }
-    }
-
-    /// <summary>
     /// Apply changed settings immediately: close hidden tabs, load the ones that receive notifications.
     /// </summary>
     internal void ApplyServerSettings(IEnumerable<CustomServerInfo> servers)
     {
-        SetServerSettings(servers);
-        foreach (var page in GetPages())
+        foreach (var server in servers)
         {
+            if (!_tabs.TryGetValue(server.Id, out var entry) || entry.Page is not WebViewPageBase page) continue;
+
+            bool switched = page.NotificationsEnabled != server.NotificationsEnabled;
+            page.IsTabEnabled = server.IsEnabled;
+            page.NotificationsEnabled = server.NotificationsEnabled;
+
             if (!page.IsTabEnabled)
             {
                 page.Unload();
                 continue;
             }
 
-            if (page.NotificationsEnabled) _ = page.LoadAsync();
+            if (switched) page.ReloadWithSettings();
+            else if (page.NotificationsEnabled) _ = page.LoadAsync();
+
             if (page.Visibility != Visibility.Visible) _ = page.EnterBackgroundAsync();
         }
     }
