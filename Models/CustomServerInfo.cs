@@ -26,6 +26,7 @@ public partial class CustomServerInfo : INotifyPropertyChanged
     private string _url = string.Empty;
     private string _iconName = "\uE774";
     private bool _isEnabled = true;
+    private bool _keepRunning = true;
     private int _order = 0;
 
     /// <summary>
@@ -111,6 +112,16 @@ public partial class CustomServerInfo : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// True: loaded at startup and kept in the background to receive notifications.
+    /// False: loaded only when opened, closed after being idle to save RAM.
+    /// </summary>
+    public bool KeepRunning
+    {
+        get => _keepRunning;
+        set { if (_keepRunning != value) { _keepRunning = value; Notify(); } }
+    }
+
+    /// <summary>
     /// Display order of this server in the navigation list.
     /// </summary>
     public int Order
@@ -130,6 +141,15 @@ public partial class CustomServerInfo : INotifyPropertyChanged
     /// <summary>Returns the appropriate toggle icon glyph.</summary>
     public string GetIconForServer(bool isEnabled)
         => isEnabled ? "\uE890" : "\uE921";
+
+    /// <summary>Returns the icon glyph of the run mode: bell (always running) or moon (only when opened).</summary>
+    public string GetIconForRunMode(bool keepRunning)
+        => keepRunning ? "\uEA8F" : "\uE708";
+
+    public string GetTooltipForRunMode(bool keepRunning)
+        => keepRunning
+            ? "Luôn chạy nền, có thông báo. Nhấn để chuyển sang chỉ tải khi mở."
+            : "Chỉ tải khi mở, không có thông báo khi đã đóng. Nhấn để chuyển sang luôn chạy nền.";
 
     private static bool IsDefaultServer(string id) => id switch
     {

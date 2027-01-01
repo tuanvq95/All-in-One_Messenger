@@ -239,6 +239,24 @@ public sealed partial class SettingPage : Page
     }
 
     /// <summary>
+    /// Event: Switch between always running and loading only when opened
+    /// </summary>
+    /// <param name="sender"></param>
+    /// <param name="e"></param>
+    private void RunModeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton btn || btn.Tag is not string id) return;
+
+        var servers = AppSettings.GetCustomServers();
+        var saved = servers.FirstOrDefault(s => s.Id == id);
+        if (saved is null) return;
+
+        saved.KeepRunning = btn.IsChecked == true;
+        AppSettings.SaveCustomServers(servers);
+        App.MainWindow?.ApplyRunModes(servers);
+    }
+
+    /// <summary>
     /// Event: Delete custom server
     /// </summary>
     /// <param name="sender"></param>

@@ -10,14 +10,13 @@ namespace All_in_One_Messenger.Pages;
 /// </summary>
 public sealed partial class MessengerPage : WebViewPageBase
 {
-    public override WebView2 WebView => MessengerWebView;
+    protected override Panel WebViewHost => HostGrid;
     public override string AppId => "Messenger";
     public override Uri StartUri => new("https://www.messenger.com/");
 
     public MessengerPage()
     {
         InitializeComponent();
-        InitWebView();
     }
 
     protected override void OnCoreWebView2Ready(CoreWebView2 core)

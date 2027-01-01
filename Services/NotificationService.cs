@@ -4,6 +4,7 @@ using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -51,6 +52,10 @@ public sealed class NotificationService
     private static extern bool IsIconic(IntPtr hWnd);
 
     private const int SW_RESTORE = 9;
+
+    // A toast payload is limited to 5 KB
+    private const int MaxToastTextLength = 500;
+    private const int MaxToastIconLength = 1000;
 
     // Status
     private readonly ConcurrentDictionary<string, bool> _sessionMap = new();
@@ -155,7 +160,7 @@ public sealed class NotificationService
                 if (!string.IsNullOrWhiteSpace(body))
                     builder.AddText(SanitizeToastText(body));
 
-                if (appId != AppIdZalo && !string.IsNullOrWhiteSpace(icon) && Uri.TryCreate(icon, UriKind.Absolute, out var iconUri))
+                if (appId != AppIdZalo && TryGetToastIconUri(icon, out var iconUri))
                     builder.SetAppLogoOverride(iconUri, AppNotificationImageCrop.Circle);
 
                 AppNotificationManager.Default.Show(builder.BuildNotification());
@@ -288,6 +293,22 @@ public sealed class NotificationService
         }
     }
 
+    /// <summary>
+    /// SetAppLogoOverride writes the URI into the toast XML without escaping it, so a raw '&'
+    /// (present in most avatar URLs) makes the whole toast fail. data:/blob: icons are skipped:
+    /// Windows cannot show them and they exceed the 5 KB toast limit.
+    /// </summary>
+    internal static bool TryGetToastIconUri(string? icon, [NotNullWhen(true)] out Uri? iconUri)
+    {
+        iconUri = null;
+        if (string.IsNullOrWhiteSpace(icon) || icon.Length > MaxToastIconLength) return false;
+        if (!Uri.TryCreate(icon, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) return false;
+
+        iconUri = new Uri(uri.AbsoluteUri.Replace("&", "&amp;").Replace("'", "%27"));
+        return true;
+    }
+
     private static string SanitizeToastText(string? text)
     {
         if (string.IsNullOrEmpty(text)) return string.Empty;
@@ -301,6 +322,7 @@ public sealed class NotificationService
                 continue;
 
             sb.Append(c);
+            if (sb.Length >= MaxToastTextLength) break;
         }
         return sb.ToString().Trim();
     }

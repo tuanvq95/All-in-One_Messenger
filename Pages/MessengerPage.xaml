@@ -8,10 +8,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <Grid>
-        <WebView2 x:Name="MessengerWebView"
-                  HorizontalAlignment="Stretch"
-                  VerticalAlignment="Stretch"/>
-    </Grid>
+    <!-- The WebView2 is created on demand by WebViewPageBase -->
+    <Grid x:Name="HostGrid"/>
 
 </helper:WebViewPageBase>

@@ -13,12 +13,12 @@ namespace All_in_One_Messenger.Pages;
 /// </summary>
 public sealed partial class CustomServerPage : WebViewPageBase
 {
-    private readonly WebView2 _webView;
+    private readonly Grid _host = new();
     private readonly string _appId;
-    private readonly Uri _startUri;
+    private Uri _startUri;
     private readonly Grid? _errorOverlay;
 
-    public override WebView2 WebView => _webView;
+    protected override Panel WebViewHost => _host;
     public override string AppId => _appId;
     public override Uri StartUri => _startUri;
 
@@ -30,20 +30,9 @@ public sealed partial class CustomServerPage : WebViewPageBase
             info.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? info.Url : "https://" + info.Url,
             UriKind.Absolute, out var uri) ? uri : new Uri("https://" + info.Url);
 
-        _webView = new WebView2
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch
-        };
-
         _errorOverlay = BuildErrorOverlay();
-
-        var grid = new Grid();
-        grid.Children.Add(_webView);
-        grid.Children.Add(_errorOverlay);
-        Content = grid;
-
-        InitWebView();
+        _host.Children.Add(_errorOverlay);
+        Content = _host;
     }
 
     /// <summary>
@@ -52,6 +41,7 @@ public sealed partial class CustomServerPage : WebViewPageBase
     /// <param name="core"></param>
     protected override void OnCoreWebView2Ready(CoreWebView2 core)
     {
+        if (_errorOverlay is not null) _errorOverlay.Visibility = Visibility.Collapsed;
         core.NavigationCompleted += OnNavigationCompleted;
 
         // Custom servers don't have a fixed URL to determine login,
@@ -69,10 +59,9 @@ public sealed partial class CustomServerPage : WebViewPageBase
             url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? url : "https://" + url,
             UriKind.Absolute, out var u) ? u : new Uri("https://" + url);
 
-        if (_webView.CoreWebView2 is not null)
-            _webView.CoreWebView2.Navigate(uri.ToString());
-        else
-            _webView.Source = uri;
+        // If the tab is not loaded yet, the new URL is used on the next load
+        _startUri = uri;
+        WebView?.CoreWebView2?.Navigate(uri.ToString());
     }
 
     /// <summary>
@@ -86,7 +75,7 @@ public sealed partial class CustomServerPage : WebViewPageBase
         bool failed = !args.IsSuccess && IsConnectionError(args.WebErrorStatus);
         if (failed) AppLogger.Log($"CustomServerPage OnNavigationCompleted failed: [WebView Error] Url={sender.Source}, Status={args.WebErrorStatus}, NavigationId={args.NavigationId}", "");
 
-        _webView.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
+        if (WebView is not null) WebView.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
         if (_errorOverlay is not null)
             _errorOverlay.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -121,8 +110,9 @@ public sealed partial class CustomServerPage : WebViewPageBase
         {
             if (_errorOverlay is not null)
                 _errorOverlay.Visibility = Visibility.Collapsed;
-            _webView.Visibility = Visibility.Visible;
-            _webView.Reload();
+            if (WebView is null) return;
+            WebView.Visibility = Visibility.Visible;
+            WebView.Reload();
         };
 
         var openSettingsButton = new Button
