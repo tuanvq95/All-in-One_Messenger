@@ -55,12 +55,22 @@
                 </section>
                 <div id="notice" role="status" hidden></div>
                 <div id="composer">
+                    <div id="suggestions" role="listbox" aria-label="Lệnh" hidden></div>
                     <label class="visually-hidden" for="input">Tin nhắn</label>
-                    <textarea id="input" rows="1" spellcheck="false" placeholder="Nhắn tin..."></textarea>
+                    <textarea id="input" rows="1" spellcheck="false" placeholder="Nhắn tin, hoặc gõ / để chọn lệnh" role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false"></textarea>
                     <div id="composer-bar">
                         <div id="new-chat-options" hidden>
                             <label>Dự án <select id="new-project"></select></label>
                             <label>Trợ lý <select id="new-provider"><option value="claude">Claude</option><option value="codex">Codex</option></select></label>
+                        </div>
+                        <div id="chat-options" hidden>
+                            <button type="button" id="model" popovertarget="model-panel">Model</button>
+                            <label>Chế độ <select id="mode"></select></label>
+                        </div>
+                        <div id="model-panel" popover>
+                            <label for="model-name">Tên model</label>
+                            <input id="model-name" type="text" spellcheck="false" autocomplete="off" autofocus>
+                            <button type="button" id="model-save" class="primary">Đổi</button>
                         </div>
                         <span id="overflow" role="alert"></span>
                         <button type="button" id="stop" class="secondary" hidden><svg class="icon"><use href="#i-stop"/></svg><span id="stop-text">Dừng</span></button>

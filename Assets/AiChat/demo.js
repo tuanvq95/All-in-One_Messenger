@@ -58,7 +58,7 @@ export function start(receive) {
     receive({ type: 'config', name: 'Claude', configured: true });
     receive({
         type: 'view', sessionId, reset: true, data: {
-            projects, sessions: which === 'empty' ? [] : sessions, samples: [], active: [],
+            projects, sessions: which === 'empty' ? [] : sessions, samples: [{ name: '/review', description: 'Đọc lại thay đổi chưa commit và nêu lỗi' }, { name: '/dich', description: 'Dịch tài liệu sang tiếng Việt' }], active: [],
             approvals: [{ approvalId: 'q', sessionId: 'test', detail: 'Chạy lệnh: pytest tests/orders --maxfail=1' }],
             commands: which === 'many' ? manyCommands : sessionId ? commands.slice(0, which === 'chat' ? 3 : 2) : [],
             outputs: which === 'many' ? manyOutputs : sessionId ? outputs : [],

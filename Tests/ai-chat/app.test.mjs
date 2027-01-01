@@ -389,3 +389,81 @@ test('links go to the app, code can be copied', async () => {
     assert.equal(page.copied[0].trim(), 'let a = 1;');
     assert.equal(page.window.document.querySelector('button.copy').textContent, 'Đã chép');
 });
+
+const samples = [{ name: '/review', description: 'Đọc lại thay đổi' }];
+const key = (page, name) => page.press({ key: name });
+const options = (page) => [...page.window.document.querySelectorAll('#suggestions [role=option]')].map((o) => o.dataset.name);
+
+test('the list of commands is used with the keyboard', async () => {
+    const page = await openChat('a', { samples });
+    page.type('/re');
+    assert.deepEqual(options(page), ['/resume', '/review']);
+    key(page, 'ArrowDown');
+    page.press();
+    assert.equal(page.$('input').value, '/review ');
+    assert.equal(page.$('suggestions').hidden, true);
+    assert.equal(page.posts('send').length, 0);
+
+    page.type('/re');
+    key(page, 'Escape');
+    assert.equal(page.$('suggestions').hidden, true);
+});
+
+test('a complete command is sent with one Enter', async () => {
+    const page = await openChat('a', { samples });
+    page.type('/help');
+    page.press();
+    assert.deepEqual(page.posts('send').map((p) => p.text), ['/help']);
+});
+
+test('a command is picked with the mouse', async () => {
+    const page = await openChat('a', { samples });
+    page.type('/rev');
+    page.window.document.querySelector('[data-name="/review"]').dispatchEvent(new page.window.MouseEvent('click', { bubbles: true }));
+    assert.equal(page.$('input').value, '/review ');
+});
+
+test('a new chat only offers the samples', async () => {
+    const page = await openChat('', { samples });
+    page.type('/');
+    assert.deepEqual(options(page), ['/review']);
+});
+
+test('the model is typed, not chosen from a list', async () => {
+    const page = await openChat('a');
+    page.$('model-name').value = ' opus ';
+    page.click(page.$('model-save'));
+    assert.deepEqual(page.posts('send').map((p) => p.text), ['/model opus']);
+    assert.equal(page.$('model-name').value, '');
+    page.click(page.$('model-save'));
+    assert.equal(page.posts('send').length, 1);
+});
+
+test('the mode shows what is set and can be changed while nothing runs', async () => {
+    const page = await openChat('b', { sessions: [session('b', { provider: 'codex', mode: 'read-only' })] });
+    const mode = page.$('mode');
+    assert.deepEqual([...mode.options].map((o) => o.value), ['read-only', 'workspace-write']);
+    assert.equal(mode.value, 'read-only');
+    mode.value = 'workspace-write';
+    mode.dispatchEvent(new page.window.Event('change'));
+    assert.deepEqual(page.posts('send').map((p) => p.text), ['/mode workspace-write']);
+    assert.equal(mode.value, 'read-only', 'machine A may refuse');
+
+    page.receive(view('b', { sessions: [session('b', { provider: 'codex', mode: 'read-only', status: 'RUNNING' })] }));
+    assert.equal(mode.disabled, true);
+});
+
+test('a mode that is not known yet is shown as the default of machine A', async () => {
+    const page = await openChat('a');
+    assert.equal(page.$('mode').selectedOptions[0].textContent, 'Mặc định của máy A');
+    page.click(page.$('new-chat'));
+    assert.equal(page.$('chat-options').hidden, true);
+});
+
+test('a typed /new opens the chat it created', async () => {
+    const page = await openChat('a');
+    page.type('/new p1 claude');
+    page.press();
+    page.receive({ type: 'sendResult', commandId: page.posts('send')[0].commandId, ok: true, sessionId: 'n', status: 'PENDING', error: '' });
+    assert.equal(page.posts('open').at(-1).sessionId, 'n');
+});

@@ -1,4 +1,5 @@
 import { listen, post } from './bridge.js';
+import { modesFor, suggest } from './commands.js';
 import { renderMarkdown } from './render.js';
 import { createsSession, hasUnsent, initialState, isBusy, messagesOf, pendingApproval, reduce, stopState } from './state.js';
 import * as store from './storage.js';
@@ -17,6 +18,9 @@ const $ = (id) => document.getElementById(id);
 let state = initialState();
 let isOpened = false; // the app has been asked for a session
 let showsClosed = false;
+let suggestions = [];
+let picked = 0; // index in suggestions
+let isListClosed = false; // by the user, until the text changes
 
 // ── Changes ─────────────────────────────────────────────────────────────────
 
@@ -40,6 +44,7 @@ function update(message) {
 
 function receive(message) {
     const before = state;
+    const sent = message.type === 'sendResult' ? state.sending.find((s) => s.commandId === message.commandId) : null;
     update(message);
     if (message.type === 'connection') $('refresh').ariaBusy = 'false';
 
@@ -47,6 +52,8 @@ function receive(message) {
         open(store.loadSession());
     } else if (message.type === 'sendResult' && state.sessionId !== before.sessionId) {
         post({ type: 'open', sessionId: state.sessionId });
+    } else if (message.ok && /^\/new\s/.test(sent?.text ?? '') && sent.sessionId === state.sessionId && message.sessionId !== state.sessionId) {
+        open(message.sessionId); // a typed /new belongs to the chat it created
     } else if (message.type === 'view' && message.sessionId === state.sessionId && state.sessionId && !state.sessions.some((s) => s.sessionId === state.sessionId)) {
         open(''); // not on this sheet (any more)
     }
@@ -113,6 +120,93 @@ function submitInput() {
     store.saveDraft(state.sessionId, '');
     send(text);
     fitInput();
+}
+
+// ── Commands, model, mode ────────────────────────────────────────────────────
+
+function updateSuggestions() {
+    const text = $('input').value;
+    const samples = state.samples.map(({ name, description }) => ({ name, description }));
+    const found = isListClosed ? [] : suggest(text, samples, state.sessionId ? undefined : []);
+    if (JSON.stringify(found) === JSON.stringify(suggestions)) return;
+    suggestions = found;
+    picked = 0;
+    $('suggestions').replaceChildren(...found.map(({ name, description }, index) => {
+        const option = element('div', 'suggestion');
+        option.id = `suggestion-${index}`;
+        option.role = 'option';
+        option.dataset.name = name;
+        option.append(element('span', 'suggestion-name', name), element('span', 'suggestion-description', description));
+        return option;
+    }));
+    renderPicked();
+}
+
+function renderPicked() {
+    const isOpen = suggestions.length > 0;
+    $('suggestions').hidden = !isOpen;
+    $('input').ariaExpanded = String(isOpen);
+    if (isOpen) $('input').setAttribute('aria-activedescendant', `suggestion-${picked}`);
+    else $('input').removeAttribute('aria-activedescendant');
+    [...$('suggestions').children].forEach((option, index) => {
+        option.ariaSelected = String(index === picked);
+        if (index === picked) option.scrollIntoView?.({ block: 'nearest' });
+    });
+}
+
+function closeSuggestions() {
+    isListClosed = true;
+    updateSuggestions();
+}
+
+function pick(name) {
+    $('input').value = `${name} `;
+    store.saveDraft(state.sessionId, $('input').value);
+    fitInput();
+}
+
+/** True when the key was meant for the list. */
+function useKeyInList(key) {
+    if (suggestions.length === 0) return false;
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+        picked = (picked + (key === 'ArrowDown' ? 1 : suggestions.length - 1)) % suggestions.length;
+        renderPicked();
+    } else if (key === 'Escape') {
+        closeSuggestions();
+    } else if (key === 'Tab' || (key === 'Enter' && !suggestions.some((s) => s.name === $('input').value))) {
+        pick(suggestions[picked].name);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+function saveModel() {
+    const name = $('model-name').value.trim();
+    if (!name || !state.sessionId) return;
+    $('model-name').value = '';
+    $('model-panel').hidePopover?.();
+    send(`/model ${name}`);
+}
+
+function saveMode() {
+    const mode = $('mode').value;
+    renderChatOptions(); // shows the new mode once machine A has accepted it
+    if (mode) send(`/mode ${mode}`);
+}
+
+function renderChatOptions() {
+    const session = currentSession();
+    const isUsable = session && session.status !== 'CLOSED' && !couldNotBeCreated();
+    $('chat-options').hidden = !isUsable;
+    if (!isUsable) return;
+
+    const modes = modesFor(session.provider).map((mode) => [mode, mode]);
+    if (!modes.some(([mode]) => mode === session.mode)) modes.unshift([session.mode, session.mode || 'Mặc định của máy A']);
+    fillSelect($('mode'), modes, session.mode);
+    $('mode').value = session.mode;
+    $('mode').disabled = isBusy(state);
+    $('mode').title = isBusy(state) ? 'Đổi được khi cuộc chat không chạy' : '';
 }
 
 // ── Drawing ─────────────────────────────────────────────────────────────────
@@ -368,6 +462,8 @@ function renderComposer() {
     const isUsable = state.configured !== false && (state.loaded || state.connection.state === null);
     $('composer').hidden = !isUsable;
     $('new-chat-options').hidden = state.sessionId !== '' || state.projects.length === 0;
+    renderChatOptions();
+    updateSuggestions();
     $('send').disabled = !canSend();
     $('stop').hidden = stopState(state) === 'none';
     $('stop').disabled = stopState(state) === 'stopping';
@@ -388,6 +484,7 @@ function fitInput() {
 
 function loadDraft() {
     $('input').value = store.loadDraft(state.sessionId);
+    isListClosed = true; // only typing opens it
     fitInput();
 }
 
@@ -417,13 +514,28 @@ $('send').addEventListener('click', () => { submitInput(); $('input').focus(); }
 $('approve').addEventListener('click', () => answer('/ok'));
 $('deny').addEventListener('click', () => answer('/no'));
 $('stop').addEventListener('click', stop);
-$('input').addEventListener('input', () => { store.saveDraft(state.sessionId, $('input').value); fitInput(); });
+$('input').addEventListener('input', () => { isListClosed = false; store.saveDraft(state.sessionId, $('input').value); fitInput(); });
 $('input').addEventListener('keydown', (event) => {
     // While a Vietnamese or Japanese word is being composed, Enter only confirms the word
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
-    event.preventDefault();
-    submitInput();
+    if (event.isComposing || event.keyCode === 229) return;
+    if (!event.shiftKey && useKeyInList(event.key)) {
+        event.preventDefault();
+    } else if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        submitInput();
+    }
 });
+$('input').addEventListener('blur', closeSuggestions);
+$('suggestions').addEventListener('mousedown', (event) => event.preventDefault()); // keeps the focus in the input
+$('suggestions').addEventListener('click', (event) => {
+    const name = event.target.closest('.suggestion')?.dataset.name;
+    if (name) pick(name);
+});
+$('model-save').addEventListener('click', saveModel);
+$('model-name').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) saveModel();
+});
+$('mode').addEventListener('change', saveMode);
 document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') document.body.classList.remove('show-sidebar');
 });
