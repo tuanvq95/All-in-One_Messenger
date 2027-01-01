@@ -23,6 +23,7 @@ export function initialState() {
         commands: [],
         outputs: [],
         sending: [], // messages the Web App has not shown us yet
+        answers: {}, // approvalId -> { commandId, error } of the /ok or /no that was sent for it
     };
 }
 
@@ -39,6 +40,7 @@ export function reduce(state, message) {
         case 'send':
             return {
                 ...state,
+                answers: withAnswer(state, message),
                 newChatId: message.newSession ? message.commandId : state.newChatId,
                 sending: [...state.sending, {
                     commandId: message.commandId,
@@ -68,8 +70,12 @@ function openSession(state, sessionId) {
     return { ...state, sessionId, isSessionLoaded: sessionId === '', newChatId: unsent?.commandId ?? null, commands: [], outputs: [] };
 }
 
+const withAnswer = (state, { commandId, approvalId }) =>
+    (approvalId ? { ...state.answers, [approvalId]: { commandId, error: '' } } : state.answers);
+
 function resend(state, commandId) {
     const next = updateSending(state, commandId, { status: 'SENDING', error: '' });
+    next.answers = withAnswer(state, state.sending.find((s) => s.commandId === commandId));
     const isNewChat = state.sessionId === '' && state.sending.some((s) => s.commandId === commandId && s.newSession);
     return isNewChat ? { ...next, newChatId: commandId } : next;
 }
@@ -89,6 +95,11 @@ function applyView(state, { sessionId, reset, data }) {
         active: data.active,
         approvals: data.approvals,
     };
+    const isWaiting = new Set(data.approvals.map((a) => a.approvalId));
+    next.answers = Object.fromEntries(Object.entries(state.answers).filter(([approvalId]) => isWaiting.has(approvalId)));
+    for (const command of data.commands) {
+        if (command.status === 'FAILED') next.answers = withFailedAnswer(next, command.commandId, command.reply);
+    }
     if (sessionId !== state.sessionId) return next;
 
     next.isSessionLoaded = true;
@@ -107,7 +118,12 @@ function merge(items, changes, key) {
     return [...merged.values()];
 }
 
+/** The answer did not count: the request can be answered again. */
+const withFailedAnswer = (state, commandId, error) => Object.fromEntries(Object.entries(state.answers).map(([approvalId, answer]) => (
+    [approvalId, answer.commandId === commandId ? { commandId, error: error || 'Máy A không nhận câu trả lời.' } : answer])));
+
 function applySendResult(state, { commandId, ok, sessionId, status, error }) {
+    if (!ok || status === 'FAILED') state = { ...state, answers: withFailedAnswer(state, commandId, error) };
     if (!ok) return updateSending(state, commandId, { status: 'NOT_SENT', error });
 
     const next = updateSending(state, commandId, { status, error, sessionId, newSession: null });
@@ -126,6 +142,34 @@ export const createsSession = (command) => command.commandId.endsWith('-new');
 export function isBusy(state, sessionId = state.sessionId) {
     return state.active.some((a) => a.sessionId === sessionId)
         || state.sessions.some((s) => s.sessionId === sessionId && BUSY_SESSIONS.has(s.status));
+}
+
+const isUnfinished = (command) => !['DONE', 'FAILED', 'NOT_SENT'].includes(command.status);
+
+/** True while a command of the open chat that matches is on its way or being handled. */
+const hasUnfinished = (state, pattern) => state.commands.some((c) => pattern.test(c.text) && isUnfinished(c))
+    || state.sending.some((s) => s.sessionId === state.sessionId && pattern.test(s.text) && isUnfinished(s));
+
+/** The oldest request of the open chat that waits for an answer. */
+export function pendingApproval(state) {
+    const approval = state.approvals.find((a) => a.sessionId === state.sessionId);
+    if (!approval) return null;
+    const answer = state.answers[approval.approvalId];
+    return {
+        approvalId: approval.approvalId,
+        detail: approval.detail,
+        locked: answer ? answer.error === '' : hasUnfinished(state, /^\/(ok|no)(\s|$)/),
+        error: answer?.error ?? '',
+    };
+}
+
+/** Whether the open chat has a turn that can be stopped: none, possible or stopping. */
+export function stopState(state) {
+    const status = state.sessions.find((s) => s.sessionId === state.sessionId)?.status;
+    const runs = ['RUNNING', 'PENDING_APPROVAL'].includes(status)
+        || state.active.some((a) => a.sessionId === state.sessionId && a.status === 'RUNNING');
+    if (!runs) return 'none';
+    return hasUnfinished(state, /^\/stop$/) ? 'stopping' : 'possible';
 }
 
 /** The conversation of the open session, oldest first. */

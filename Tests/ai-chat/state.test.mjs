@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { initialState, isBusy, messagesOf, reduce } from '../../Assets/AiChat/state.js';
+import { initialState, isBusy, messagesOf, pendingApproval, reduce, stopState } from '../../Assets/AiChat/state.js';
 
 const run = (...messages) => messages.reduce(reduce, initialState());
 const command = (commandId, text, status = 'DONE', reply = '') => ({ commandId, text, status, reply, ts: '' });
@@ -136,4 +136,54 @@ test('isBusy tells whether the open chat waits for something', () => {
     assert.equal(isBusy(run(open('a'), active('a'))), true);
     assert.equal(isBusy(run(open('a'), active('b'))), false);
     assert.equal(isBusy(run(open('a'), active('b')), 'b'), true);
+});
+
+const run2 = (state, ...messages) => messages.reduce(reduce, state);
+const approval = (approvalId, sessionId = 'a') => ({ approvalId, sessionId, detail: `chạy ${approvalId}` });
+const answer = (commandId, approvalId, text = '/ok') => ({ type: 'send', commandId, sessionId: 'a', newSession: null, text, approvalId });
+const result = (commandId, more) => ({ type: 'sendResult', commandId, ok: true, sessionId: 'a', status: 'PENDING', error: '', ...more });
+const waiting = (...approvals) => run(open('a'), view('a', { approvals }));
+
+test('the oldest request of the open chat waits for an answer', () => {
+    assert.equal(pendingApproval(run(open('a'))), null);
+    const state = waiting(approval('q0', 'b'), approval('q1'), approval('q2'));
+    assert.deepEqual(pendingApproval(state), { approvalId: 'q1', detail: 'chạy q1', locked: false, error: '' });
+});
+
+test('an answered request is locked until it leaves the list', () => {
+    let state = reduce(waiting(approval('q1'), approval('q2')), answer('c1', 'q1'));
+    assert.equal(pendingApproval(state).locked, true);
+    state = run2(state, result('c1'), view('a', { approvals: [approval('q1'), approval('q2')], commands: [command('c1', '/ok', 'DONE')] }, false));
+    assert.equal(pendingApproval(state).locked, true, 'the list may be older than the answer');
+    state = reduce(state, view('a', { approvals: [approval('q2')] }, false));
+    assert.deepEqual([pendingApproval(state).approvalId, pendingApproval(state).locked], ['q2', false]);
+});
+
+test('an answer that did not count unlocks the request and says why', () => {
+    const sent = reduce(waiting(approval('q1')), answer('c1', 'q1'));
+    const expired = reduce(sent, result('c1', { status: 'FAILED', error: 'Yêu cầu đã hết hiệu lực' }));
+    assert.deepEqual([pendingApproval(expired).locked, pendingApproval(expired).error], [false, 'Yêu cầu đã hết hiệu lực']);
+    const notSent = reduce(sent, result('c1', { ok: false, error: 'Mất mạng.' }));
+    assert.deepEqual([pendingApproval(notSent).locked, pendingApproval(notSent).error], [false, 'Mất mạng.']);
+    assert.equal(pendingApproval(reduce(notSent, { type: 'resend', commandId: 'c1' })).locked, true);
+    const later = run2(sent, result('c1'), view('a', { approvals: [approval('q1')], commands: [command('c1', '/ok', 'FAILED', 'Lỗi')] }, false));
+    assert.deepEqual([pendingApproval(later).locked, pendingApproval(later).error], [false, 'Lỗi']);
+});
+
+test('after a reload a request stays locked while its answer is on the way', () => {
+    const state = run(open('a'), view('a', { approvals: [approval('q1')], commands: [command('c1', '/ok', 'PENDING')] }));
+    assert.equal(pendingApproval(state).locked, true);
+});
+
+test('stop is possible while a turn runs, once', () => {
+    const at = (status, more) => run(open('a'), view('a', { sessions: [{ sessionId: 'a', status }], ...more }));
+    assert.equal(stopState(at('IDLE')), 'none');
+    assert.equal(stopState(at('IDLE', { active: [{ commandId: 'c', sessionId: 'a', status: 'PENDING' }] })), 'none');
+    assert.equal(stopState(at('IDLE', { active: [{ commandId: 'c', sessionId: 'b', status: 'RUNNING' }] })), 'none');
+    assert.equal(stopState(at('IDLE', { active: [{ commandId: 'c', sessionId: 'a', status: 'RUNNING' }] })), 'possible');
+    assert.equal(stopState(at('PENDING_APPROVAL')), 'possible');
+    assert.equal(stopState(at('RUNNING', { commands: [command('c', '/stop', 'PENDING')] })), 'stopping');
+    const sent = reduce(at('RUNNING'), { ...answer('c9', '', '/stop') });
+    assert.equal(stopState(sent), 'stopping');
+    assert.equal(stopState(reduce(sent, result('c9', { ok: false, error: 'x' }))), 'possible');
 });

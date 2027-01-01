@@ -281,9 +281,54 @@ test('a typed /new that failed does not close the chat it was typed in', async (
     assert.equal(page.$('send').disabled, false);
 });
 
+test('a request is answered once, also by a double click', async () => {
+    const detail = `Chạy lệnh:\n${'x'.repeat(4000)}`;
+    const page = await openChat('a', { approvals: [{ approvalId: 'q1', sessionId: 'a', detail }] });
+    page.receive(connection('hostOffline'));
+    assert.equal(page.$('approval').hidden, false, 'not replaced by the notice');
+    assert.equal(page.$('approval-detail').textContent, detail);
+
+    page.click(page.$('approve'));
+    page.click(page.$('approve'));
+    page.click(page.$('deny'));
+    page.type('/no');
+    page.press();
+    assert.deepEqual(page.posts('send').map((p) => [p.text, p.approvalId, p.sessionId]), [['/ok', 'q1', 'a']]);
+
+    page.receive({ type: 'sendResult', commandId: page.posts('send')[0].commandId, ok: true, sessionId: 'a', status: 'FAILED', error: 'Yêu cầu đã hết hiệu lực' });
+    assert.match(page.$('approval').textContent, /Yêu cầu đã hết hiệu lực/);
+    page.click(page.$('deny'));
+    assert.equal(page.posts('send')[1].text, '/no');
+    page.receive(view('a'));
+    assert.equal(page.$('approval').hidden, true);
+});
+
+test('an answer that was not sent is sent again with the same id', async () => {
+    const page = await openChat('a', { approvals: [{ approvalId: 'q1', sessionId: 'a', detail: 'x' }] });
+    page.click(page.$('approve'));
+    const [first] = page.posts('send');
+    page.receive({ type: 'sendResult', commandId: first.commandId, ok: false, sessionId: 'a', status: '', error: 'Mất mạng.' });
+    page.click(page.$('approve'));
+    assert.deepEqual(page.posts('send')[1], first);
+});
+
+test('another chat that waits for approval is marked', async () => {
+    const page = await openChat('a', { approvals: [{ approvalId: 'q1', sessionId: 'b', detail: 'x' }] });
+    assert.equal(page.$('approval').hidden, true);
+    assert.match(page.window.document.querySelector('[data-id="b"]').textContent, /chờ duyệt/);
+});
+
+test('stop is only there while a turn runs', async () => {
+    const page = await openChat('a');
+    assert.equal(page.$('stop').hidden, true);
+    page.receive(view('a', { sessions: [session('a', { status: 'RUNNING' })] }));
+    page.click(page.$('stop'));
+    page.click(page.$('stop'));
+    assert.deepEqual(page.posts('send').map((p) => p.text), ['/stop']);
+});
+
 test('/ok answers the request that is shown', async () => {
     const page = await openChat('a', { approvals: [{ approvalId: 'q1', sessionId: 'a', detail: 'pytest tests' }] });
-    assert.match(page.$('notice').textContent, /pytest tests/);
     page.type('/ok');
     page.press();
     assert.equal(page.posts('send')[0].approvalId, 'q1');

@@ -1,9 +1,10 @@
 import { listen, post } from './bridge.js';
 import { renderMarkdown } from './render.js';
-import { createsSession, hasUnsent, initialState, isBusy, messagesOf, reduce } from './state.js';
+import { createsSession, hasUnsent, initialState, isBusy, messagesOf, pendingApproval, reduce, stopState } from './state.js';
 import * as store from './storage.js';
 
 const MAX_TEXT_LENGTH = 45_000; // a cell of the sheet, see Config.js in remote-ai-cli
+const ANSWER = /^\/(ok|no)(\s|$)/;
 const PROVIDERS = { claude: 'Claude', codex: 'Codex' };
 const STATUS_TEXT = {
     SENDING: 'Đang gửi...',
@@ -63,7 +64,7 @@ function open(sessionId) {
 
 function send(text) {
     const newSession = state.sessionId ? null : { projectId: $('new-project').value, provider: $('new-provider').value, title: '' };
-    const approvalId = /^\/(ok|no)(\s|$)/.test(text) ? waitingApproval()?.approvalId ?? '' : '';
+    const approvalId = ANSWER.test(text) ? pendingApproval(state)?.approvalId ?? '' : '';
     const message = { commandId: crypto.randomUUID(), sessionId: state.sessionId, newSession, text, approvalId };
     update({ type: 'send', ...message });
     post({ type: 'send', ...message });
@@ -76,15 +77,31 @@ function resend(commandId) {
     post({ type: 'send', commandId, sessionId, newSession, text, approvalId }); // same id: never runs twice
 }
 
+function answer(text) {
+    const approval = pendingApproval(state);
+    if (!approval || approval.locked) return;
+    const unsent = state.sending.find((s) => s.approvalId === approval.approvalId && s.status === 'NOT_SENT');
+    if (unsent?.text === text) {
+        resend(unsent.commandId);
+        return;
+    }
+    if (unsent) update({ type: 'discard', commandId: unsent.commandId });
+    send(text);
+}
+
+function stop() {
+    if (stopState(state) === 'possible') send('/stop');
+}
+
 // ── What is possible now ────────────────────────────────────────────────────
 
 const currentSession = () => state.sessions.find((s) => s.sessionId === state.sessionId);
-const waitingApproval = () => state.approvals.find((a) => a.sessionId === state.sessionId);
 const couldNotBeCreated = () => state.commands.some((c) => createsSession(c) && c.status === 'FAILED');
 
 function canSend() {
     const text = $('input').value.trim();
     if (!text || text.length > MAX_TEXT_LENGTH || !state.configured || !state.loaded) return false;
+    if (ANSWER.test(text) && pendingApproval(state)?.locked) return false;
     if (state.sessionId) return currentSession()?.status !== 'CLOSED' && !couldNotBeCreated();
     return $('new-project').value !== '' && !state.sending.some((s) => s.commandId === state.newChatId && s.status === 'SENDING');
 }
@@ -127,7 +144,7 @@ function render(before = {}) {
     document.title = state.name || 'Chat';
     if (state.projects !== before.projects) renderProjects();
     if (state.sessions !== before.sessions || state.active !== before.active || state.sessionId !== before.sessionId
-        || state.sending !== before.sending) renderSessions();
+        || state.sending !== before.sending || state.approvals !== before.approvals) renderSessions();
     renderHeader();
 
     const wasAtBottom = isAtBottom();
@@ -137,6 +154,7 @@ function render(before = {}) {
         || state.sessionId !== before.sessionId) {
         renderMessages();
     }
+    renderApproval();
     renderNotice();
     renderComposer();
     if (wasAtBottom) scrollToBottom();
@@ -199,7 +217,7 @@ function renderSessions() {
 
 function sessionMark(session) {
     if (hasUnsent(state, session.sessionId)) return ['failed', 'chưa gửi'];
-    if (session.status === 'PENDING_APPROVAL') return ['waiting', 'chờ duyệt'];
+    if (session.status === 'PENDING_APPROVAL' || state.approvals.some((a) => a.sessionId === session.sessionId)) return ['waiting', 'chờ duyệt'];
     if (session.status === 'ERROR') return ['failed', 'lỗi'];
     return isBusy(state, session.sessionId) ? ['busy', 'đang chạy'] : [];
 }
@@ -306,10 +324,20 @@ function renderMessage(message) {
     return node;
 }
 
+function renderApproval() {
+    const approval = state.configured ? pendingApproval(state) : null;
+    $('approval').hidden = !approval;
+    if (!approval) return;
+    if ($('approval-detail').textContent !== approval.detail) $('approval-detail').textContent = approval.detail;
+    $('approval-status').textContent = approval.locked ? 'Đã gửi, chờ máy A xử lý.' : approval.error;
+    $('approval-status').className = approval.locked ? '' : 'problem';
+    $('approve').disabled = approval.locked;
+    $('deny').disabled = approval.locked;
+}
+
 function renderNotice() {
     const notice = $('notice');
     const session = currentSession();
-    const approval = waitingApproval();
     let content = null;
 
     if (!state.configured || !state.loaded) {
@@ -324,8 +352,6 @@ function renderNotice() {
         content = [session.status === 'CLOSED' ? 'Cuộc chat đã đóng.' : 'Cuộc chat bị ngắt.', button('Mở lại', () => send('/resume'))];
     } else if (state.connection.state === 'hostOffline') {
         content = ['Máy A đang offline. Lệnh chờ quá 5 phút sẽ bị từ chối.'];
-    } else if (approval) {
-        content = [`Chờ duyệt: ${approval.detail}\nGõ /ok để đồng ý, /no để từ chối.`];
     }
 
     const key = content?.map((c) => (typeof c === 'string' ? c : c.textContent)).join('|') ?? '';
@@ -343,6 +369,9 @@ function renderComposer() {
     $('composer').hidden = !isUsable;
     $('new-chat-options').hidden = state.sessionId !== '' || state.projects.length === 0;
     $('send').disabled = !canSend();
+    $('stop').hidden = stopState(state) === 'none';
+    $('stop').disabled = stopState(state) === 'stopping';
+    $('stop-text').textContent = stopState(state) === 'stopping' ? 'Đang dừng...' : 'Dừng';
 
     const extra = $('input').value.trim().length - MAX_TEXT_LENGTH;
     $('overflow').textContent = extra > 0 ? `Tin dài quá ${extra.toLocaleString('vi')} ký tự` : '';
@@ -385,6 +414,9 @@ $('refresh').addEventListener('click', refresh);
 $('to-bottom').addEventListener('click', scrollToBottom);
 $('scroller').addEventListener('scroll', renderToBottom, { passive: true });
 $('send').addEventListener('click', () => { submitInput(); $('input').focus(); });
+$('approve').addEventListener('click', () => answer('/ok'));
+$('deny').addEventListener('click', () => answer('/no'));
+$('stop').addEventListener('click', stop);
 $('input').addEventListener('input', () => { store.saveDraft(state.sessionId, $('input').value); fitInput(); });
 $('input').addEventListener('keydown', (event) => {
     // While a Vietnamese or Japanese word is being composed, Enter only confirms the word
