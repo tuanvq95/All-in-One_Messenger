@@ -55,6 +55,7 @@ option { background: var(--raised); color: var(--text); }
     select, ::picker(select) { appearance: base-select; }
     select { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 0; white-space: nowrap; }
     selectedcontent { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    selectedcontent:empty::before { content: "Chọn dự án"; color: var(--muted); }
     select:open { background: var(--hover); }
     select:disabled { background: none; cursor: default; opacity: 0.55; }
     select::picker-icon { content: ""; flex: none; width: 0.4375rem; height: 0.4375rem; margin: -0.1875rem 0.1875rem 0 auto; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }

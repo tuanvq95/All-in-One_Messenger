@@ -298,6 +298,7 @@ function fillSelect(select, options, selected) {
 function renderProjects() {
     const projects = state.projects.map((p) => [p.projectId, p.name || p.projectId]);
     fillSelect($('project-filter'), [['', 'Tất cả dự án'], ...projects], $('project-filter').value || store.loadChoice('filter'));
+    if ($('project-filter').selectedIndex < 0) $('project-filter').value = ''; // the project is gone: show all
     fillSelect($('new-project'), projects, $('new-project').value || store.loadChoice('project'));
     if ($('new-project').value) store.saveChoice('project', $('new-project').value);
 }
@@ -583,7 +584,8 @@ $('model-name').addEventListener('keydown', (event) => {
 });
 $('mode').addEventListener('change', saveMode);
 document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') document.body.classList.remove('show-sidebar');
+    // An option has the focus while its list is open: Escape closes that list first
+    if (event.key === 'Escape' && !event.target.closest?.('option')) document.body.classList.remove('show-sidebar');
 });
 document.addEventListener('click', async (event) => {
     const link = event.target.closest?.('a[href]');

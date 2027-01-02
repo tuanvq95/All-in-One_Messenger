@@ -105,6 +105,40 @@ test('filters by project, names Codex, hides closed chats until asked', async ()
     assert.deepEqual(page.titles(), ['Chat b']);
 });
 
+test('a filter on a project that is gone shows all projects again', async () => {
+    const left = [{ projectId: 'p1', name: 'Dự án một' }];
+    const page = await openPage({ session: 'a', 'choice:filter': 'p2' });
+    page.receive(config);
+    page.receive(view('a'));
+    assert.deepEqual(page.titles(), ['Chat b']);
+
+    page.receive(view('a', { projects: left }));
+    assert.equal(page.$('project-filter').selectedOptions[0]?.textContent, 'Tất cả dự án');
+    assert.deepEqual(page.titles(), ['Chat a', 'Chat b']);
+
+    const later = await openPage({ session: 'a', 'choice:filter': 'p2' });
+    later.receive(config);
+    later.receive(view('a', { projects: left }));
+    assert.equal(later.$('project-filter').selectedOptions[0]?.textContent, 'Tất cả dự án');
+});
+
+test('a project that is gone is not replaced by another one for a new chat', async () => {
+    const page = await openPage({ 'choice:project': 'p2' });
+    page.receive(config);
+    page.receive(view('', { projects: [{ projectId: 'p1', name: 'Dự án một' }] }));
+    assert.equal(page.$('new-project').value, '');
+});
+
+test('Escape in an open list closes only that list', async () => {
+    const page = await openChat('a');
+    const escape = (node) => node.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    page.click(page.$('toggle-sidebar'));
+    escape(page.$('project-filter').options[0]); // has the focus while the list is open
+    assert.equal(page.window.document.body.classList.contains('show-sidebar'), true);
+    escape(page.$('project-filter'));
+    assert.equal(page.window.document.body.classList.contains('show-sidebar'), false);
+});
+
 test('a new chat is created with its first message, then opened with what was typed meanwhile', async () => {
     const page = await openChat('');
     page.$('new-project').value = 'p2';
