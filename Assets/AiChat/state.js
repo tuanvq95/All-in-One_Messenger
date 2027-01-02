@@ -11,6 +11,7 @@ export function initialState() {
         name: '',
         configured: null, // not known yet
         connection: { state: null, lastContact: null, message: null },
+        limits: null, // { readAt, windows } of the Claude plan, once the AI server has told them
         loaded: false, // the lists below have been read once
         projects: [],
         sessions: [],
@@ -30,9 +31,11 @@ export function initialState() {
 export function reduce(state, message) {
     switch (message.type) {
         case 'config':
-            return { ...state, name: message.name, configured: message.configured };
+            return { ...state, name: message.name, configured: message.configured, limits: null };
         case 'connection':
             return { ...state, connection: { state: message.state, lastContact: message.lastContact, message: message.message } };
+        case 'limits':
+            return { ...state, limits: { readAt: message.readAt, windows: message.windows } };
         case 'open':
             return openSession(state, message.sessionId);
         case 'view':
@@ -175,13 +178,52 @@ export function stopState(state) {
 /** True from the moment the open chat was told to go until it is gone, or the AI server refused. */
 export const isDeleting = (state) => hasUnfinished(state, /^\/delete$/);
 
-/** The conversation of the open session, oldest first. */
+/** These are typed into a turn that goes on after them. */
+const INTERRUPTS = /^\/(ok|no|stop)(\s|$)/;
+
+/** The last of these commands between `command` and the one at `index`, or undefined. */
+function interruptBefore(commands, index, command) {
+    for (let i = index; i >= 0 && commands[i] !== command; i--) {
+        if (INTERRUPTS.test(commands[i].text)) return commands[i];
+    }
+    return undefined;
+}
+
+/**
+ * The conversation of the open session, oldest first. What a turn says after an answer
+ * like /ok is a message of its own below that answer, without a question.
+ */
 export function messagesOf(state) {
+    const indexOf = new Map(state.commands.map((c, index) => [c.commandId, index]));
     const partsOf = new Map();
+    const restsOf = new Map(); // id of the answer -> Map(id of the turn -> parts)
+    const restOf = (answer, commandId) => {
+        if (!restsOf.has(answer.commandId)) restsOf.set(answer.commandId, new Map());
+        const rests = restsOf.get(answer.commandId);
+        if (!rests.has(commandId)) rests.set(commandId, []);
+        return rests.get(commandId);
+    };
+    const endsAfter = new Map(); // id of the turn -> id of the last answer it goes on after
     for (const output of state.outputs) {
+        const index = indexOf.get(output.after) ?? -1;
+        const owner = indexOf.get(output.commandId) ?? Infinity;
+        const answer = owner < index ? interruptBefore(state.commands, index, state.commands[owner]) : undefined;
+        if (answer) {
+            addPart(restOf(answer, output.commandId), output.content);
+            endsAfter.set(output.commandId, answer.commandId);
+            continue;
+        }
         if (!partsOf.has(output.commandId)) partsOf.set(output.commandId, []);
         addPart(partsOf.get(output.commandId), output.content);
     }
+    for (const [index, command] of state.commands.entries()) {
+        if (command.status !== 'RUNNING' || INTERRUPTS.test(command.text)) continue;
+        const answer = interruptBefore(state.commands.slice(index), state.commands.length - index - 1, command);
+        if (!answer) continue;
+        restOf(answer, command.commandId); // "running" belongs below the answer, even before there is more to show
+        endsAfter.set(command.commandId, answer.commandId);
+    }
+    const plain = (parts) => parts.map(({ kind, content }) => ({ kind, content }));
 
     const messages = [];
     for (const command of state.commands) {
@@ -192,12 +234,24 @@ export function messagesOf(state) {
         messages.push({
             commandId: command.commandId,
             text: creates ? 'Tạo cuộc chat' : command.text,
-            status: command.status,
-            reply: command.reply,
+            ...(endsAfter.has(command.commandId) ? { status: 'DONE', reply: '' } : { status: command.status, reply: command.reply }),
             error: '',
             approvalId: '',
-            parts: parts.map(({ kind, content }) => ({ kind, content })),
+            parts: plain(parts),
         });
+        for (const [commandId, rest] of restsOf.get(command.commandId) ?? []) {
+            const turn = state.commands[indexOf.get(commandId)];
+            const isEnd = endsAfter.get(commandId) === command.commandId;
+            messages.push({
+                commandId: `${commandId}+${command.commandId}`, // only to tell the messages apart
+                text: '',
+                status: isEnd ? turn.status : 'DONE',
+                reply: isEnd ? turn.reply : '',
+                error: '',
+                approvalId: '',
+                parts: plain(rest),
+            });
+        }
     }
 
     for (const sent of state.sending) {

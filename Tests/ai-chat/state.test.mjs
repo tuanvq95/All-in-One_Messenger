@@ -24,6 +24,24 @@ test('outputs are joined in order and never doubled', () => {
     }]);
 });
 
+test('what a turn says after an answer stands below that answer', () => {
+    const after = (id, commandId, content, last) => ({ ...output(id, commandId, content), after: last });
+    const flat = (state) => messagesOf(state).map((m) => [m.text, m.status, m.parts.map((p) => p.content).join('|')]);
+    const first = [after('e1', 'c1', 'xin phép', 'c1'), after('e2', 'ok1', 'Đã đồng ý', 'ok1')];
+    let state = run(open('a'), view('a', { commands: [command('c1', 'làm', 'RUNNING'), command('ok1', '/ok')], outputs: first }, true));
+    assert.deepEqual(flat(state), [['làm', 'DONE', 'xin phép'], ['/ok', 'DONE', 'Đã đồng ý'], ['', 'RUNNING', '']]);
+
+    // Another prompt is queued meanwhile: it does not split the turn
+    state = reduce(state, view('a', {
+        commands: [command('c1', 'làm', 'FAILED', 'hỏng'), command('ok2', '/ok'), command('c2', 'tiếp', 'PENDING')],
+        outputs: [after('e3', 'c1', 'giữa', 'ok1'), after('e4', 'c1', 'cuối', 'c2')],
+    }));
+    assert.deepEqual(flat(state), [['làm', 'DONE', 'xin phép'], ['/ok', 'DONE', 'Đã đồng ý'], ['', 'DONE', 'giữa'],
+        ['/ok', 'DONE', ''], ['', 'FAILED', 'cuối'], ['tiếp', 'PENDING', '']]);
+    assert.deepEqual(messagesOf(state).map((m) => m.reply), ['', '', '', '', 'hỏng', '']);
+    assert.equal(new Set(messagesOf(state).map((m) => m.commandId)).size, 6);
+});
+
 test('only whole action lines are actions', () => {
     const state = run(open('a'), view('a', {
         commands: [command('c1', 'x')],

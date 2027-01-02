@@ -232,4 +232,18 @@ public class RemoteAiClientTests
 
         Assert.Equal((true, online, 0), (view.Unchanged, view.IsHostOnline, view.Sessions.Count));
     }
+
+    [Fact]
+    public async Task View_reads_the_limits_when_there_are_any()
+    {
+        var server = new FakeServer(
+            Answer("""{"success":true,"unchanged":true,"rev":1,"limits":{"read_at":"t","windows":[{"label":"Tuần","percent":6.5,"resets_at":""}]}}"""),
+            Answer("""{"success":true,"unchanged":true,"rev":1,"limits":null}"""));
+        var client = Connect(server);
+
+        var limits = (await client.ViewAsync("", 1, default)).Limits!;
+
+        Assert.Equal(("t", new LimitWindow("Tuần", 6.5, "")), (limits.ReadAt, limits.Windows.Single()));
+        Assert.Null((await client.ViewAsync("", 1, default)).Limits);
+    }
 }

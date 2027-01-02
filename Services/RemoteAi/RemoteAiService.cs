@@ -328,6 +328,7 @@ public class RemoteAiService(Func<IRemoteAiClient?> connect, Func<DateTimeOffset
             _since = view.Rev;
             Post(new { Type = "view", SessionId = _sessionId, Reset = reset, Data = view });
         }
+        if (view.Limits is not null) Post(new { Type = "limits", view.Limits.ReadAt, view.Limits.Windows });
         PostConnection(_hostOnline ? "ok" : "hostOffline", null, view.LastContact);
     }
 

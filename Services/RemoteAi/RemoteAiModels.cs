@@ -12,10 +12,15 @@ public record SampleInfo(string Name, string Description);
 public record ActiveCommand(string CommandId, string SessionId, string Status);
 public record ApprovalInfo(string ApprovalId, string SessionId, string Detail);
 public record CommandInfo(string CommandId, string Text, string Status, string Reply, string Ts);
-public record OutputInfo(string EventId, string CommandId, string Content);
+public record LimitWindow(string Label, double Percent, string ResetsAt);
+
+/// <summary>How much of the Claude plan is used. The AI Server reads it without sending a prompt.</summary>
+public record LimitsInfo(string ReadAt, IReadOnlyList<LimitWindow> Windows);
+/// <param name="After">The last command typed before this output, or null from an older Web App.</param>
+public record OutputInfo(string EventId, string CommandId, string Content, string? After = null);
 
 /// <summary>
-/// Changes since the last view. When Unchanged, only the revision and the times are filled in.
+/// Changes since the last view. When Unchanged, only the revision, the times and the limits are filled in.
 /// </summary>
 public record ViewResult
 {
@@ -25,6 +30,9 @@ public record ViewResult
     public long Rev { get; init; }
     public string? LastContact { get; init; }
     public string? ServerTime { get; init; }
+
+    /// <summary>Null when the AI Server has not read them, or is too old to do so.</summary>
+    public LimitsInfo? Limits { get; init; }
 
     public IReadOnlyList<ProjectInfo> Projects { get; init; } = [];
     public IReadOnlyList<SessionInfo> Sessions { get; init; } = [];

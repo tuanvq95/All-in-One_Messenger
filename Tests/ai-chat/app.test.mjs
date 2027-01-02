@@ -619,3 +619,30 @@ test('what was being written is not deleted with the button', async () => {
     page.click(page.$('delete-confirm'));
     assert.equal(page.$('input').value, 'đang viết dở');
 });
+
+test('the limits of the plan are shown once they are known', async () => {
+    const page = await openChat('a');
+    assert.equal(page.$('limits').hidden, true); // an older AI server does not tell them
+
+    const hour = 3_600_000;
+    const at = (ms) => new Date(Date.now() + ms).toISOString();
+    page.receive({ type: 'limits', readAt: at(0), windows: [
+        { label: '5 giờ', percent: 81.6, resetsAt: at(hour) },
+        { label: 'Tuần', percent: 97, resetsAt: at(-hour) },
+        { label: 'Khác', percent: 0, resetsAt: '' },
+        { label: 'Mai', percent: 5, resetsAt: at(23 * hour) },
+        { label: 'Xa', percent: 5, resetsAt: at(80 * hour) },
+    ] });
+    assert.equal(page.$('limits').hidden, false);
+    const rows = [...page.$('limits-rows').children];
+    assert.match(rows[0].textContent, /^5 giờ82%đặt lại /);
+    assert.deepEqual([rows[0].querySelector('progress').value, rows[0].querySelector('progress').className], [82, 'high']);
+    assert.equal(rows[1].textContent, 'Tuần–đã đặt lại'); // the old number says nothing about the new period
+    assert.equal(rows[2].textContent, 'Khác0%chưa dùng');
+
+    assert.match(rows[3].textContent, /đặt lại \d\d:\d\d$/); // also when that is tomorrow
+    assert.match(rows[4].textContent, /đặt lại \d\d[-/]\d\d$/);
+
+    page.receive(config); // another Web App may have been entered
+    assert.equal(page.$('limits').hidden, true);
+});

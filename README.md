@@ -123,6 +123,7 @@ Trong cuộc chat:
 - **Duyệt và dừng**: khi AI Server xin phép làm gì, thẻ duyệt hiện phía trên ô nhập với nút **Đồng ý** và **Từ chối**. Nút **Dừng** ngắt lượt đang chạy.
 - **Xóa**: nút thùng rác ở đầu cuộc chat xóa cuộc chat và lịch sử của nó khỏi app, Google Sheet và AI Server, sau khi hỏi lại. File hội thoại do Claude hoặc Codex tự lưu trên AI Server vẫn còn. Cần bản Apps Script và agent có lệnh `/delete`.
 - **Lệnh**: gõ `/` để chọn lệnh hệ thống hoặc lệnh mẫu. Nút **Model** và ô **Chế độ** đổi model và mức quyền trong giới hạn của AI Server.
+- **Hạn mức Claude**: góc dưới danh sách cuộc chat hiện phần trăm đã dùng của hạn mức 5 giờ và tuần, giờ đặt lại và lúc đọc. AI Server đọc số này mỗi 5 phút mà không gửi prompt, app nhận kèm các lần cập nhật sẵn có, nên không tốn hạn mức. Cần bản agent và Web App có hỗ trợ.
 - **Thông báo**: bật chuông ở dòng Claude để được báo khi có phản hồi mới hoặc cần duyệt. Thông báo không kèm nội dung chat. Trang vẫn ngủ khi không dùng vì app tự theo dõi.
 - **Số lần gọi Google**: app hỏi Web App một lần khi mở tab, đổi cuộc chat, quay lại cửa sổ hoặc nhấn làm mới. Nếu bật chuông, app hỏi thêm một lần lúc khởi động. Ngoài ra app chỉ hỏi khi có lệnh đang chờ hoặc đang chạy.
 

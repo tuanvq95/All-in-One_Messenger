@@ -296,6 +296,7 @@ function render(before = {}) {
     if (state.projects !== before.projects) renderProjects();
     if (state.sessions !== before.sessions || state.active !== before.active || state.sessionId !== before.sessionId
         || state.sending !== before.sending || state.approvals !== before.approvals) renderSessions();
+    renderLimits();
     renderHeader();
 
     const wasAtBottom = isAtBottom();
@@ -381,6 +382,32 @@ function shortTime(iso) {
     return time.toDateString() === new Date().toDateString()
         ? time.toLocaleTimeString('vi', { hour: '2-digit', minute: '2-digit' })
         : time.toLocaleDateString('vi', { day: '2-digit', month: '2-digit' });
+}
+
+/** The time within a day, also after midnight: a date alone would not help there. */
+function resetTime(iso) {
+    const time = new Date(iso);
+    return time - Date.now() < 24 * 3_600_000 ? time.toLocaleTimeString('vi', { hour: '2-digit', minute: '2-digit' }) : shortTime(iso);
+}
+
+function renderLimits() {
+    const limits = state.configured ? state.limits : null;
+    $('limits').hidden = !limits;
+    if (!limits) return;
+
+    $('limits-time').textContent = `lúc ${shortTime(limits.readAt)}`;
+    $('limits-rows').replaceChildren(...limits.windows.map(({ label, percent, resetsAt }) => {
+        const isOver = resetsAt !== '' && new Date(resetsAt) <= new Date(); // the number belongs to the period before
+        const used = isOver ? 0 : Math.round(percent);
+        const row = element('div', 'limit');
+        const bar = element('progress', used >= 95 ? 'full' : used >= 80 ? 'high' : '');
+        bar.max = 100;
+        bar.value = used;
+        bar.ariaLabel = `${label}: đã dùng`;
+        const reset = isOver ? 'đã đặt lại' : resetsAt ? `đặt lại ${resetTime(resetsAt)}` : 'chưa dùng';
+        row.append(element('span', '', label), bar, element('span', 'limit-used', isOver ? '–' : `${used}%`), element('span', 'limit-reset', reset));
+        return row;
+    }));
 }
 
 function renderHeader() {

@@ -100,6 +100,32 @@ public class RemoteAiServiceTests
 
     private static SessionInfo Chat(string id) => new(id, id, "claude", "p", "IDLE", "", Online);
 
+    [Fact]
+    public async Task Outputs_keep_their_place_on_the_way_to_the_page()
+    {
+        var output = JsonSerializer.Deserialize<OutputInfo>("""{"event_id":"e1","command_id":"c1","content":"x","after":"c2"}""",
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower })!;
+        var w = await new World { Answer = () => View(1) with { Outputs = [output] } }.OpenedAsync();
+
+        Assert.Equal("c2", w.Of("view").Single().GetProperty("data").GetProperty("outputs")[0].GetProperty("after").GetString());
+    }
+
+    [Fact]
+    public async Task Limits_reach_the_page_without_an_extra_question()
+    {
+        var limits = new LimitsInfo("2027-01-02T10:00:00Z", [new LimitWindow("5 giờ", 42, "2027-01-02T15:00:00Z")]);
+        var w = new World { Answer = () => View(1) with { Limits = limits } };
+        await w.OpenedAsync();
+        w.Answer = () => Unchanged(1) with { Limits = limits with { Windows = [new LimitWindow("5 giờ", 43, "")] } };
+        await w.Service.RefreshAsync();
+        w.Answer = () => Unchanged(1); // an AI Server that does not tell them
+        await w.Service.RefreshAsync();
+
+        Assert.Equal([42, 43], w.Of("limits").Select(m => m.GetProperty("windows")[0].GetProperty("percent").GetDouble()));
+        w.Advance(3600);
+        Assert.Equal(3, w.Views.Count); // limits are never a reason to ask
+    }
+
     private static ViewResult Unchanged(long rev) => new() { Unchanged = true, Rev = rev, ServerTime = Online, LastContact = Online };
 
     private static SubmitRequest Hello(string id = "cmd-00000001") => new(id, "hello") { SessionId = "a" };
