@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Chat</title>
+    <link rel="stylesheet" href="app.css">
+    <script type="module" src="app.js"></script>
+</head>
+<body>
+    <svg hidden>
+        <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M8 4v12"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5V7h-3.5"/></symbol>
+        <symbol id="i-send" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></symbol>
+        <symbol id="i-stop" viewBox="0 0 20 20"><rect x="6" y="6" width="8" height="8" rx="1" fill="currentColor"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M5.5 6l.7 10h7.6l.7-10M8.5 9v4M11.5 9v4"/></symbol>
+        <symbol id="i-down" viewBox="0 0 20 20"><path d="M10 4v12M5 11l5 5 5-5"/></symbol>
+    </svg>
+
+    <div id="app">
+        <aside id="sidebar" aria-label="Danh sách cuộc chat">
+            <button type="button" id="new-chat" class="row-button"><svg class="icon"><use href="#i-plus"/></svg>Cuộc chat mới<span id="new-chat-unsent" hidden>chưa gửi</span></button>
+            <label class="visually-hidden" for="project-filter">Lọc theo dự án</label>
+            <select id="project-filter"><button><selectedcontent></selectedcontent></button></select>
+            <nav id="sessions" aria-label="Cuộc chat"></nav>
+            <button type="button" id="toggle-closed" class="quiet" hidden></button>
+            <section id="limits" aria-labelledby="limits-title" hidden>
+                <h2 id="limits-title">Hạn mức Claude</h2>
+                <p id="limits-time"></p>
+                <div id="limits-rows"></div>
+            </section>
+        </aside>
+        <button type="button" id="scrim" aria-label="Đóng danh sách" tabindex="-1"></button>
+
+        <main>
+            <header>
+                <button type="button" id="toggle-sidebar" class="icon-button" aria-label="Danh sách cuộc chat" title="Danh sách cuộc chat"><svg class="icon"><use href="#i-menu"/></svg></button>
+                <div id="heading"><h1 id="title"></h1><p id="subtitle"></p></div>
+                <p id="host" role="status"></p>
+                <button type="button" id="delete-chat" class="icon-button" aria-label="Xóa cuộc chat" title="Xóa cuộc chat" hidden><svg class="icon"><use href="#i-trash"/></svg></button>
+                <button type="button" id="refresh" class="icon-button" aria-label="Làm mới" title="Làm mới"><svg class="icon"><use href="#i-refresh"/></svg></button>
+            </header>
+
+            <div id="scroller">
+                <section id="blank" hidden></section>
+                <div id="messages" role="log" aria-label="Hội thoại"></div>
+            </div>
+
+            <footer>
+                <button type="button" id="to-bottom" class="icon-button" aria-label="Xuống cuối" title="Xuống cuối" hidden><svg class="icon"><use href="#i-down"/></svg></button>
+                <section id="approval" aria-labelledby="approval-title" hidden>
+                    <h2 id="approval-title">AI Server xin bạn duyệt</h2>
+                    <pre id="approval-detail" tabindex="0"></pre>
+                    <div id="approval-bar">
+                        <p id="approval-status" role="status"></p>
+                        <button type="button" id="deny" class="secondary">Từ chối</button>
+                        <button type="button" id="approve" class="primary">Đồng ý</button>
+                    </div>
+                </section>
+                <div id="notice" role="status" hidden></div>
+                <div id="composer">
+                    <div id="suggestions" role="listbox" aria-label="Lệnh" hidden></div>
+                    <label class="visually-hidden" for="input">Tin nhắn</label>
+                    <textarea id="input" rows="1" spellcheck="false" placeholder="Nhắn tin, hoặc gõ / để chọn lệnh" role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false"></textarea>
+                    <div id="composer-bar">
+                        <div id="new-chat-options" hidden>
+                            <label>Dự án <select id="new-project"><button><selectedcontent></selectedcontent></button></select></label>
+                            <label>Trợ lý <select id="new-provider"><option value="claude">Claude</option><option value="codex">Codex</option></select></label>
+                        </div>
+                        <div id="chat-options" hidden>
+                            <button type="button" id="model" popovertarget="model-panel">Model</button>
+                            <label>Chế độ <select id="mode"></select></label>
+                        </div>
+                        <div id="model-panel" popover>
+                            <label for="model-name">Tên model</label>
+                            <input id="model-name" type="text" spellcheck="false" autocomplete="off" autofocus>
+                            <button type="button" id="model-save" class="primary">Đổi</button>
+                        </div>
+                        <span id="overflow" role="alert"></span>
+                        <button type="button" id="stop" class="secondary" hidden><svg class="icon"><use href="#i-stop"/></svg><span id="stop-text">Dừng</span></button>
+                        <button type="button" id="send" aria-label="Gửi" title="Gửi (Enter)"><svg class="icon"><use href="#i-send"/></svg></button>
+                    </div>
+                </div>
+            </footer>
+        </main>
+    </div>
+
+    <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-text">
+        <h2 id="delete-title"></h2>
+        <p id="delete-running" class="problem" hidden>Cuộc chat đang chạy. Lượt này sẽ bị ngắt.</p>
+        <p id="delete-text"></p>
+        <div id="delete-bar">
+            <button type="button" id="delete-cancel" class="secondary" autofocus>Hủy</button>
+            <button type="button" id="delete-confirm" class="primary">Xóa</button>
+        </div>
+    </dialog>
+</body>
+</html>

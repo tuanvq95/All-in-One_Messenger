@@ -93,12 +93,15 @@
                         <ImageIcon x:Name="TeamsIcon"/>
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <!-- Hidden until it is turned on in the settings, which also set its name and logo -->
+                <NavigationViewItem x:Name="ClaudeTab" Content="Claude" Tag="ClaudePage" Visibility="Collapsed"/>
             </NavigationView.MenuItems>
 
             <Grid x:Name="ContentGrid">
                 <pages:MessengerPage x:Name="MessengerPage" Visibility="Collapsed"/>
                 <pages:ZaloPage      x:Name="ZaloPage"      Visibility="Collapsed"/>
                 <pages:TeamsPage     x:Name="TeamsPage"     Visibility="Collapsed"/>
+                <pages:ClaudePage    x:Name="ClaudePage"    Visibility="Collapsed"/>
                 <pages:SettingPage   x:Name="SettingPage"   Visibility="Collapsed"/>
 
                 <!-- Welcome view — only appears the first time, hides after selecting a tab -->

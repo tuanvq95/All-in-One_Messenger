@@ -47,8 +47,11 @@ public sealed partial class MainWindow : Window
     private string _activeTab = string.Empty;
 
     // ── Tab loading ──────────────────────────────────────────────────────────
+    // The splash stays while the tabs load: 5s, plus 5s more if they are still loading
+    private static readonly TimeSpan MaxStartupWait = TimeSpan.FromSeconds(5 + 5);
     private static readonly TimeSpan BackgroundLoadTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan IdleUnloadTime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan MaxTimeMinimized = TimeSpan.FromMinutes(3);
+    private DateTime? _minimizedAt;
     private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromMinutes(1) };
 
     public MainWindow()
@@ -69,6 +72,7 @@ public sealed partial class MainWindow : Window
             [AppConst.TabZalo] = (ZaloPage, AppConst.AppIdZalo, ZaloTab),
             [AppConst.TabTeams] = (TeamsPage, AppConst.AppIdTeams, TeamsTab),
             [AppConst.TabMessenger] = (MessengerPage, AppConst.AppIdMessenger, MessengerTab),
+            [AppConst.TabClaude] = (ClaudePage, AppConst.AppIdClaude, ClaudeTab),
             [AppConst.TabSettings] = (SettingPage, string.Empty, null!),
         };
 
@@ -76,23 +80,26 @@ public sealed partial class MainWindow : Window
         var servers = AppSettings.GetCustomServers().OrderBy(s => s.Order).ToList();
         foreach (var server in servers)
         {
-            if (server.Name.Equals(AppConst.AppIdZalo) || server.Name.Equals(AppConst.AppIdTeams) || server.Name.Equals(AppConst.AppIdMessenger))
+            if (CustomServerInfo.IsDefaultServer(server.Id))
             {
-                var tab = _tabs.FirstOrDefault(x => x.Value.AppId == server.Name).Value;
-                if (tab.MenuItem == null) continue;
-
+                var tab = _tabs[server.Id];
+                if (server.Id == AppConst.TabClaude) SetNameAndIcon(tab.MenuItem, server);
                 tab.MenuItem.Visibility = server.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+                if (tab.Page is WebViewPageBase page)
+                {
+                    page.IsTabEnabled = server.IsEnabled;
+                    page.NotificationsEnabled = server.NotificationsEnabled;
+                }
                 NavView.MenuItems.Remove(tab.MenuItem);
                 NavView.MenuItems.Add(tab.MenuItem);
             }
             else
-                AddCustomServerTab(server, load: false);
+                AddCustomServerTab(server);
         }
-        SetRunModes(servers);
 
         WebViewProfileHelper.CleanupUnusedProfiles(
             servers.Select(s => s.Id),
-            exclude: [AppConst.AppIdTeams, AppConst.AppIdMessenger, AppConst.AppIdZalo]
+            exclude: [AppConst.AppIdTeams, AppConst.AppIdMessenger, AppConst.AppIdZalo, AppConst.AppIdClaude]
         );
 
         // InitializeWindow
@@ -113,9 +120,24 @@ public sealed partial class MainWindow : Window
 
         // RegisterEvents
         ((FrameworkElement)Content).Loaded += OnWindowLoaded;
-        Activated += (_, a) => NotificationService.Instance.SetWindowActive(a.WindowActivationState != WindowActivationState.Deactivated);
+        Activated += (_, a) =>
+        {
+            bool isActive = a.WindowActivationState != WindowActivationState.Deactivated;
+            NotificationService.Instance.SetWindowActive(isActive);
+            ClaudePage.SetWindowActive(isActive);
+        };
+        VisibilityChanged += (_, a) =>
+        {
+            _minimizedAt = a.Visible ? null : DateTime.UtcNow;
+            if (a.Visible) SetWindowAway(false);
+            ClaudePage.SetWindowVisible(a.Visible);
+        };
 
         NotificationService.Instance.TabBadgeChanged += OnTabBadgeChanged;
+        NotificationService.Instance.TabRequested += appId =>
+        {
+            if (GetPage(appId)?.IsTabEnabled == true) NavigateToTab(appId);
+        };
 
         // Register for KeyDown after the content is ready
         Content.KeyUp += Window_KeyUp;
@@ -124,17 +146,50 @@ public sealed partial class MainWindow : Window
 
         NavView.Loaded += (_, _) => UpdateNavItemTooltips();
         SettingPage.OnServersReordered += (_, _) => RebuildCustomNavItems();
+        SettingPage.OnRemoteAiChanged += (_, _) => ClaudePage.Reconnect();
 
-        _idleTimer.Tick += (_, _) =>
-        {
-            foreach (var page in GetPages()) page.UnloadIfIdle(IdleUnloadTime);
-        };
+        _idleTimer.Tick += (_, _) => ReleaseMemory();
         _idleTimer.Start();
+    }
+
+    /// <summary>
+    /// Let the tabs that nobody uses sleep, and close those that were forgotten.
+    /// </summary>
+    private void ReleaseMemory()
+    {
+        if (DateTime.UtcNow - _minimizedAt >= MaxTimeMinimized) SetWindowAway(true);
+
+        var idle = new List<IdleTab<WebViewPageBase>>();
+        foreach (var page in GetPages())
+        {
+            page.ReloadIfPending();
+            if (page.CheckIdle() is { } tab) idle.Add(tab);
+        }
+
+        foreach (var page in TabMemory.TabsToClose(idle, TabMemory.ReadLoad())) page.Unload();
+    }
+
+    private void SetWindowAway(bool away)
+    {
+        foreach (var page in GetPages()) page.SetWindowAway(away);
+    }
+
+    /// <summary>How much the cached files of all tabs take on disk.</summary>
+    internal Task<long> GetCacheSizeAsync()
+    {
+        var paths = GetPages().Select(p => WebViewProfileHelper.GetPath(p.AppId)).ToList();
+        return Task.Run(() => paths.Sum(WebViewCache.Size));
+    }
+
+    internal async Task ClearCacheAsync()
+    {
+        foreach (var page in GetPages()) await page.ClearCacheAsync();
     }
 
     #region Events window load page
     /// <summary>
-    /// Show the window right away with the last used tab, then load the other tabs in the background.
+    /// Open the last used tab and keep the splash while the tabs load, but never longer than MaxStartupWait.
+    /// Tabs that are not ready by then continue loading in the background.
     /// </summary>
     /// <param name="sender"></param>
     /// <param name="e"></param>
@@ -152,12 +207,15 @@ public sealed partial class MainWindow : Window
         else
             WelcomeView.Visibility = Visibility.Visible;
 
+        var loading = LoadBackgroundTabsAsync();
+        await Task.WhenAny(loading, Task.Delay(MaxStartupWait));
+
         await HideSplashAsync();
-        await LoadBackgroundTabsAsync();
+        await loading;
     }
 
     /// <summary>
-    /// Load the tabs that must keep running one by one, so they do not compete for CPU, disk and RAM.
+    /// Load the tabs that receive notifications one by one, so they do not compete for CPU, disk and RAM.
     /// </summary>
     private async Task LoadBackgroundTabsAsync()
     {
@@ -170,7 +228,7 @@ public sealed partial class MainWindow : Window
         {
             // Check again each time: the user may have removed, hidden or changed the tab meanwhile
             if (!_tabs.TryGetValue(tag, out var entry) || entry.Page is not WebViewPageBase page) continue;
-            if (!page.IsTabEnabled || !page.KeepRunning || page.WebView is not null) continue;
+            if (!page.IsTabEnabled || !page.KeepsPageLoaded || page.WebView is not null) continue;
 
             await Task.WhenAny(page.LoadAsync(), Task.Delay(BackgroundLoadTimeout));
         }
@@ -238,6 +296,7 @@ public sealed partial class MainWindow : Window
         AppConst.AppIdZalo => ZaloPage,
         AppConst.AppIdTeams => TeamsPage,
         AppConst.AppIdMessenger => MessengerPage,
+        AppConst.AppIdClaude => ClaudePage,
         _ => _customPages.TryGetValue(appId, out var p) ? p : null
     };
 
@@ -406,13 +465,15 @@ public sealed partial class MainWindow : Window
 
     #region Events on the menu
 
-    internal void AddCustomServerTab(CustomServerInfo info, bool load = true)
+    internal void AddCustomServerTab(CustomServerInfo info)
     {
         if (_tabs.ContainsKey(info.Id)) return;
 
         var page = new CustomServerPage(info)
         {
-            Visibility = Visibility.Collapsed
+            Visibility = Visibility.Collapsed,
+            IsTabEnabled = info.IsEnabled,
+            NotificationsEnabled = info.NotificationsEnabled
         };
         ContentGrid.Children.Add(page);
 
@@ -428,38 +489,30 @@ public sealed partial class MainWindow : Window
 
         _customPages[info.Id] = page;
         _tabs[info.Id] = (page, info.Id, null!);
-
-        if (load) _ = page.LoadAsync();
     }
 
     /// <summary>
-    /// Copy the run mode and the hidden state from the settings to the tabs.
+    /// Apply changed settings immediately: close hidden tabs, load the ones that receive notifications.
     /// </summary>
-    private void SetRunModes(IEnumerable<CustomServerInfo> servers)
+    internal void ApplyServerSettings(IEnumerable<CustomServerInfo> servers)
     {
         foreach (var server in servers)
         {
             if (!_tabs.TryGetValue(server.Id, out var entry) || entry.Page is not WebViewPageBase page) continue;
-            page.IsTabEnabled = server.IsEnabled;
-            page.KeepRunning = server.KeepRunning;
-        }
-    }
 
-    /// <summary>
-    /// Apply changed settings immediately: close hidden tabs, load the ones that must keep running.
-    /// </summary>
-    internal void ApplyRunModes(IEnumerable<CustomServerInfo> servers)
-    {
-        SetRunModes(servers);
-        foreach (var page in GetPages())
-        {
+            bool switched = page.NotificationsEnabled != server.NotificationsEnabled;
+            page.IsTabEnabled = server.IsEnabled;
+            page.NotificationsEnabled = server.NotificationsEnabled;
+
             if (!page.IsTabEnabled)
             {
                 page.Unload();
                 continue;
             }
 
-            if (page.KeepRunning) _ = page.LoadAsync();
+            if (switched) page.ApplyNotificationSwitch();
+            else if (page.KeepsPageLoaded) _ = page.LoadAsync();
+
             if (page.Visibility != Visibility.Visible) _ = page.EnterBackgroundAsync();
         }
     }
@@ -498,12 +551,17 @@ public sealed partial class MainWindow : Window
         .FirstOrDefault(i => i.Tag?.ToString() == id);
         if (navItem is not null)
         {
-            navItem.Content = server.Name;
-            navItem.Icon = BuildIcon(server);
-            ToolTipService.SetToolTip(navItem, server.Name);
+            SetNameAndIcon(navItem, server);
+            UpdateNavItemTooltips();
         }
         if (_customPages.TryGetValue(id, out var page))
             page.NavigateTo(url);
+    }
+
+    private static void SetNameAndIcon(NavigationViewItem item, CustomServerInfo server)
+    {
+        item.Content = server.Name;
+        item.Icon = BuildIcon(server);
     }
 
     internal async void NavigateToSettings()
@@ -606,12 +664,11 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void RebuildCustomNavItems()
     {
-        var fixedTags = new HashSet<string> { "MessengerPage", "ZaloPage", "TeamsPage" };
         var servers = SettingPage.CustomServers.ToList();
 
-        // Delete old custom item + hide/show 3 default tabs based on IsEnable, in one iteration
+        // Delete old custom item + hide/show the default tabs based on IsEnable, in one iteration
         var fixedItems = NavView.MenuItems.OfType<NavigationViewItem>()
-            .Where(i => fixedTags.Contains(i.Tag?.ToString() ?? string.Empty))
+            .Where(i => CustomServerInfo.IsDefaultServer(i.Tag?.ToString() ?? string.Empty))
             .ToDictionary(i => i.Tag?.ToString() ?? String.Empty, i => i);
 
         NavView.MenuItems.Clear();
@@ -619,6 +676,7 @@ public sealed partial class MainWindow : Window
         {
             if (fixedItems.TryGetValue(s.Id, out var fixedItem))
             {
+                if (s.Id == AppConst.TabClaude) SetNameAndIcon(fixedItem, s);
                 fixedItem.Visibility = s.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
                 NavView.MenuItems.Add(fixedItem);
                 continue;
@@ -637,13 +695,14 @@ public sealed partial class MainWindow : Window
 
         // Refresh tooltip shortcut number
         UpdateNavItemTooltips();
-        ApplyRunModes(servers);
+        ApplyServerSettings(servers);
     }
 
     private static IconElement BuildIcon(CustomServerInfo s)
     {
-        if (s.IconType == IconType.Image && File.Exists(s.IconName))
-            return new ImageIcon { Source = new BitmapImage(new Uri(s.IconName, UriKind.Absolute)) };
+        string path = ServerIcon.ResolvePath(s.IconName);
+        if (s.IconType == IconType.Image && File.Exists(path))
+            return new ImageIcon { Source = new BitmapImage(new Uri(path, UriKind.Absolute)) };
         return new FontIcon
         {
             FontFamily = new FontFamily("Segoe MDL2 Assets"),

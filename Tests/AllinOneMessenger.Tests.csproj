@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests only the code that does not depend on WinUI: the source files are linked, the app is not referenced -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RootNamespace>All_in_One_Messenger.Tests</RootNamespace>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Run on a newer runtime when .NET 8 is not installed -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Helper\AppConst.cs" Link="App\AppConst.cs" />
+    <Compile Include="..\Helper\ServerIcon.cs" Link="App\ServerIcon.cs" />
+    <Compile Include="..\Helper\TabMemory.cs" Link="App\TabMemory.cs" />
+    <Compile Include="..\Helper\WebViewCache.cs" Link="App\WebViewCache.cs" />
+    <Compile Include="..\Models\CustomServerInfo.cs" Link="App\CustomServerInfo.cs" />
+    <Compile Include="..\Models\DefaultServers.cs" Link="App\DefaultServers.cs" />
+    <Compile Include="..\Services\RemoteAi\*.cs" LinkBase="App\RemoteAi" />
+  </ItemGroup>
+</Project>

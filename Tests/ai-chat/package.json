@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Only for the tests: DOMPurify needs a DOM",
+  "devDependencies": {
+    "jsdom": "31.3.0"
+  }
+}

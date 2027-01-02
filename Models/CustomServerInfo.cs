@@ -1,10 +1,6 @@
 ﻿using All_in_One_Messenger.Helper;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using System;
 using System.ComponentModel;
-using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
@@ -14,6 +10,7 @@ public enum IconType { Glyph, Image }
 
 /// <summary>
 /// Information about a custom chat server added by the user.
+/// The part that needs WinUI types is in CustomServerInfo.View.cs, so this one can be unit tested.
 /// </summary>
 public partial class CustomServerInfo : INotifyPropertyChanged
 {
@@ -26,7 +23,7 @@ public partial class CustomServerInfo : INotifyPropertyChanged
     private string _url = string.Empty;
     private string _iconName = "\uE774";
     private bool _isEnabled = true;
-    private bool _keepRunning = true;
+    private bool _notificationsEnabled = false;
     private int _order = 0;
 
     /// <summary>
@@ -69,23 +66,6 @@ public partial class CustomServerInfo : INotifyPropertyChanged
     public bool IsImageIcon => IconType == IconType.Image;
 
     /// <summary>
-    /// Returns a BitmapImage when IconName is a valid URI (Image type),
-    /// or null when it is a glyph character.
-    /// </summary>
-    [JsonIgnore]
-    public ImageSource? ImageSource
-    {
-        get
-        {
-            if (!IsImageIcon) return null;
-
-            if (File.Exists(IconName) && Uri.TryCreate(IconName, UriKind.Absolute, out var uri))
-                return new BitmapImage(uri);
-            return null;
-        }
-    }
-
-    /// <summary>
     /// Either a single Segoe MDL2 glyph character or an absolute image URI.
     /// </summary>
     public string IconName
@@ -100,7 +80,7 @@ public partial class CustomServerInfo : INotifyPropertyChanged
                 Notify(nameof(IconType));
                 Notify(nameof(IsGlyphIcon));
                 Notify(nameof(IsImageIcon));
-                Notify(nameof(ImageSource));
+                Notify("ImageSource"); // declared in CustomServerInfo.View.cs
             }
         }
     }
@@ -113,12 +93,12 @@ public partial class CustomServerInfo : INotifyPropertyChanged
 
     /// <summary>
     /// True: loaded at startup and kept in the background to receive notifications.
-    /// False: loaded only when opened, closed after being idle to save RAM.
+    /// False: no notifications, loaded only when opened, closed after being idle to save RAM.
     /// </summary>
-    public bool KeepRunning
+    public bool NotificationsEnabled
     {
-        get => _keepRunning;
-        set { if (_keepRunning != value) { _keepRunning = value; Notify(); } }
+        get => _notificationsEnabled;
+        set { if (_notificationsEnabled != value) { _notificationsEnabled = value; Notify(); } }
     }
 
     /// <summary>
@@ -130,32 +110,26 @@ public partial class CustomServerInfo : INotifyPropertyChanged
         set { if (_order != value) { _order = value; Notify(); } }
     }
 
-    /// <summary>Visible only for user-added (non-default) servers.</summary>
-    public Visibility GetCustomVisibility(string id)
-        => IsDefaultServer(id) ? Visibility.Collapsed : Visibility.Visible;
-
-    /// <summary>Visible only for built-in default servers.</summary>
-    public Visibility GetDefaultVisibility(string id)
-        => IsDefaultServer(id) ? Visibility.Visible : Visibility.Collapsed;
-
     /// <summary>Returns the appropriate toggle icon glyph.</summary>
     public string GetIconForServer(bool isEnabled)
         => isEnabled ? "\uE890" : "\uE921";
 
-    /// <summary>Returns the icon glyph of the run mode: bell (always running) or moon (only when opened).</summary>
-    public string GetIconForRunMode(bool keepRunning)
-        => keepRunning ? "\uEA8F" : "\uE708";
+    /// <summary>Returns the glyph of the notification switch: a bell, crossed out when off.</summary>
+    public string GetIconForNotifications(bool enabled)
+        => enabled ? "\uEA8F" : "\uE7ED";
 
-    public string GetTooltipForRunMode(bool keepRunning)
-        => keepRunning
-            ? "Luôn chạy nền, có thông báo. Nhấn để chuyển sang chỉ tải khi mở."
-            : "Chỉ tải khi mở, không có thông báo khi đã đóng. Nhấn để chuyển sang luôn chạy nền.";
+    public string GetTooltipForNotifications(bool enabled)
+        => enabled
+            ? "Đang nhận thông báo và luôn chạy nền. Nhấn để tắt."
+            : "Không nhận thông báo, chỉ tải khi mở. Nhấn để bật.";
 
-    private static bool IsDefaultServer(string id) => id switch
+    /// <summary>Built-in tabs are recognized by id: the user can give any name to a tab.</summary>
+    internal static bool IsDefaultServer(string id) => id switch
     {
         AppConst.TabZalo => true,
         AppConst.TabTeams => true,
         AppConst.TabMessenger => true,
+        AppConst.TabClaude => true,
         _ => false
     };
 

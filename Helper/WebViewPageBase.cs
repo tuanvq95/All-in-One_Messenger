@@ -19,7 +19,12 @@ public abstract class WebViewPageBase : Page
     private TaskCompletionSource? _firstNavigation;
     private bool _isReady = false;
     private int _activeDownloads = 0;
+    private string? _notificationScriptId;
+    private bool _reloadPending = false;
     private DateTime _lastUsedAt = DateTime.UtcNow;
+    private bool _notificationsEnabled = false;
+    private bool _isTabEnabled = true;
+    private bool _isWindowAway = false;
 
     public bool IsReady => _isReady;
 
@@ -36,11 +41,28 @@ public abstract class WebViewPageBase : Page
     public abstract string AppId { get; }
     public abstract Uri StartUri { get; }
 
-    /// <summary>True: stays loaded in the background to receive notifications. False: only loaded while in use.</summary>
-    public bool KeepRunning { get; set; } = true;
+    /// <summary>The bell of this tab in the settings.</summary>
+    public bool NotificationsEnabled
+    {
+        get => _notificationsEnabled;
+        set { _notificationsEnabled = value; OnSwitchesChanged(); }
+    }
+
+    /// <summary>True: stays loaded and running to receive notifications. False: sleeps while it is not in use.</summary>
+    public virtual bool KeepsPageLoaded => NotificationsEnabled;
 
     /// <summary>False when the user has hidden this tab from the menu.</summary>
-    public bool IsTabEnabled { get; set; } = true;
+    public bool IsTabEnabled
+    {
+        get => _isTabEnabled;
+        set { _isTabEnabled = value; OnSwitchesChanged(); }
+    }
+
+    /// <summary>The open tab of a window that can be seen. Any other tab may sleep.</summary>
+    private bool IsInUse => Visibility == Visibility.Visible && !_isWindowAway;
+
+    /// <summary>Called after NotificationsEnabled or IsTabEnabled has been set.</summary>
+    protected virtual void OnSwitchesChanged() { }
 
     private TypedEventHandler<object, WindowVisibilityChangedEventArgs>? _visibilityHandler;
 
@@ -77,13 +99,15 @@ public abstract class WebViewPageBase : Page
     /// <summary>
     /// Close the WebView and its browser processes to release memory. The session stays on disk.
     /// </summary>
-    public void Unload()
+    public virtual void Unload()
     {
         if (_webView is null) return;
 
         _webView = null;
         _isReady = false;
         _activeDownloads = 0;
+        _notificationScriptId = null;
+        _reloadPending = false;
         _firstNavigation?.TrySetResult();
         _firstNavigation = null;
 
@@ -100,6 +124,66 @@ public abstract class WebViewPageBase : Page
     }
 
     /// <summary>
+    /// Apply a changed NotificationsEnabled. Never interrupts a call, media playback or a download.
+    /// </summary>
+    public void ApplyNotificationSwitch()
+    {
+        if (_webView?.CoreWebView2 is not { } core || !_isReady)
+        {
+            ReloadWithSettings(); // nothing to lose yet
+        }
+        else if (!UsesSiteScripts)
+        {
+            return;
+        }
+        else if (!NotificationsEnabled)
+        {
+            // The page can stay open: messages of the script are ignored from now on
+            _reloadPending = false;
+            _ = StopNotificationsAsync(core);
+        }
+        else if (_notificationScriptId is null)
+        {
+            // The script only works when it runs before the scripts of the website
+            _reloadPending = true;
+            ReloadIfPending();
+        }
+    }
+
+    /// <summary>
+    /// Load the page again for a switch that could not be applied before. Call regularly.
+    /// </summary>
+    public void ReloadIfPending()
+    {
+        if (!_reloadPending || IsInUse) return;
+        if (_webView?.CoreWebView2 is { } core && IsBusy(core)) return;
+
+        ReloadWithSettings();
+    }
+
+    private void ReloadWithSettings()
+    {
+        Unload();
+        if (IsInUse || KeepsPageLoaded) _ = LoadAsync();
+    }
+
+    private async Task StopNotificationsAsync(CoreWebView2 core)
+    {
+        try
+        {
+            if (_notificationScriptId is { } id) core.RemoveScriptToExecuteOnDocumentCreated(id);
+            _notificationScriptId = null;
+            NotificationService.Instance.ClearBadge(AppId);
+
+            await WebViewNotificationHelper.ApplyPermissionsAsync(core, enabled: false);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[WebViewPageBase] StopNotifications:{AppId} error: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
     /// Call after the tab becomes visible.
     /// </summary>
     public void OnShown()
@@ -110,7 +194,22 @@ public abstract class WebViewPageBase : Page
     }
 
     /// <summary>
-    /// Call after the tab is hidden, or when KeepRunning changes while it is hidden.
+    /// Call when the window has been minimized for a while (true) and when it is back (false).
+    /// Until then the open tab is treated like a hidden one.
+    /// </summary>
+    public void SetWindowAway(bool away)
+    {
+        if (_isWindowAway == away) return;
+
+        _isWindowAway = away;
+        if (Visibility != Visibility.Visible) return;
+
+        if (away) _ = EnterBackgroundAsync();
+        else OnShown();
+    }
+
+    /// <summary>
+    /// Call after the tab is hidden, or when NotificationsEnabled changes while it is hidden.
     /// </summary>
     public async Task EnterBackgroundAsync()
     {
@@ -118,7 +217,7 @@ public abstract class WebViewPageBase : Page
 
         try
         {
-            if (KeepRunning)
+            if (KeepsPageLoaded)
             {
                 // Do not suspend: a suspended page stops its timers and can miss new messages.
                 // Low only trims memory, scripts keep running.
@@ -130,7 +229,7 @@ public abstract class WebViewPageBase : Page
                 // The WebView only becomes invisible some time after the page is collapsed;
                 // suspending before that always fails with ERROR_INVALID_STATE.
                 await Task.Delay(SuspendDelay);
-                if (_webView?.CoreWebView2 != core || KeepRunning || Visibility == Visibility.Visible) return;
+                if (_webView?.CoreWebView2 != core || KeepsPageLoaded || IsInUse) return;
 
                 if (!IsBusy(core) && !core.IsSuspended) await core.TrySuspendAsync();
             }
@@ -148,19 +247,53 @@ public abstract class WebViewPageBase : Page
     }
 
     /// <summary>
-    /// Unload a tab that is not kept running and has not been used for the given time.
+    /// How long a tab that does not wait for notifications has not been used. Null while it must stay open.
+    /// Call regularly: a page that could not be suspended before gets another chance.
     /// </summary>
-    public void UnloadIfIdle(TimeSpan idleTime)
+    public IdleTab<WebViewPageBase>? CheckIdle()
     {
-        if (_webView is null || KeepRunning) return;
+        if (_webView is null) return null;
 
-        if (Visibility == Visibility.Visible || (_webView.CoreWebView2 is { } core && IsBusy(core)))
+        var core = _webView.CoreWebView2;
+        if (KeepsPageLoaded || IsInUse || (core is not null && IsBusy(core)))
         {
             _lastUsedAt = DateTime.UtcNow;
-            return;
+            return null;
         }
 
-        if (DateTime.UtcNow - _lastUsedAt >= idleTime) Unload();
+        bool isAsleep = core is not null && IsAsleep(core);
+        if (!isAsleep) _ = EnterBackgroundAsync();
+        return new(this, DateTime.UtcNow - _lastUsedAt, isAsleep);
+    }
+
+    private static bool IsAsleep(CoreWebView2 core)
+    {
+        try { return core.IsSuspended; }
+        catch (Exception) { return false; } // the browser process has crashed or exited
+    }
+
+    /// <summary>
+    /// Remove what the website can download again. Logins, settings and messages stay.
+    /// </summary>
+    public async Task ClearCacheAsync()
+    {
+        try
+        {
+            if (_webView is null)
+            {
+                string path = WebViewProfileHelper.GetPath(AppId);
+                await Task.Run(() => WebViewCache.Delete(path));
+            }
+            else if (_webView.CoreWebView2 is { } core)
+            {
+                await core.Profile.ClearBrowsingDataAsync(
+                    CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[WebViewPageBase] ClearCache:{AppId} error: {ex.Message}", ex);
+        }
     }
 
     // A call, media playback or a download must not be interrupted
@@ -201,17 +334,30 @@ public abstract class WebViewPageBase : Page
 
             var core = webView.CoreWebView2;
 
-            ConfigureWebView(core, webView);
+            ConfigureWebView(core, webView, CanOpenExternally);
 
             core.PermissionRequested += (s, a) =>
-                WebViewNotificationHelper.AllowNotificationPermission(s, a);
+                WebViewNotificationHelper.HandlePermissionRequest(a, SiteNotificationsEnabled);
 
             core.WebMessageReceived += (s, e) =>
-                WebViewNotificationHelper.HandleWebMessage(AppId, e);
+            {
+                string raw;
+                try { raw = e.TryGetWebMessageAsString(); }
+                catch (ArgumentException) { return; } // the website sent something else than text
+                OnWebMessage(raw);
+            };
 
             core.DownloadStarting += (s, e) => TrackDownload(webView, e.DownloadOperation);
 
-            await WebViewNotificationHelper.InjectNotificationHookAsync(core);
+            await WebViewShortcutHelper.InjectAsync(core);
+            if (SiteNotificationsEnabled)
+            {
+                var scriptId = await WebViewNotificationHelper.InjectNotificationHookAsync(core);
+                if (_webView != webView) return;
+                _notificationScriptId = scriptId;
+            }
+
+            await BlockBrowserNotificationsAsync(core);
             if (_webView != webView) return;
 
             // Hook to page-specific setup (session detector, v.v.)
@@ -226,7 +372,7 @@ public abstract class WebViewPageBase : Page
 
                 _isReady = true;
                 firstNavigation.TrySetResult();
-                if (Visibility != Visibility.Visible) _ = EnterBackgroundAsync();
+                if (!IsInUse) _ = EnterBackgroundAsync();
             };
 
             webView.Source = StartUri;
@@ -237,6 +383,23 @@ public abstract class WebViewPageBase : Page
 
             AppLogger.Log($"[WebViewPageBase] InitWebView:{AppId} error: {ex.Message}", ex);
             Unload(); // allow another attempt the next time the tab is opened
+        }
+    }
+
+    /// <summary>
+    /// Keep Edge from showing its own notifications while the switch is off.
+    /// A WebView2 Runtime that is too old for this must not keep the website from opening.
+    /// </summary>
+    private async Task BlockBrowserNotificationsAsync(CoreWebView2 core)
+    {
+        try
+        {
+            core.NotificationReceived += (s, e) => e.Handled = !SiteNotificationsEnabled;
+            await WebViewNotificationHelper.ApplyPermissionsAsync(core, SiteNotificationsEnabled);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[WebViewPageBase] BlockBrowserNotifications:{AppId} error: {ex.Message}", ex);
         }
     }
 
@@ -251,6 +414,23 @@ public abstract class WebViewPageBase : Page
     }
 
     /// <summary>
+    /// False for a page of the app itself: it does not need the scripts that read notifications out of a website.
+    /// </summary>
+    protected virtual bool UsesSiteScripts => true;
+
+    /// <summary>
+    /// Whether a new window of the page may be opened. Websites also use links of other programs, e.g. mailto:.
+    /// </summary>
+    protected virtual bool CanOpenExternally(string uri) => true;
+
+    private bool SiteNotificationsEnabled => UsesSiteScripts && NotificationsEnabled;
+
+    /// <summary>
+    /// Called for every text message sent by the page.
+    /// </summary>
+    protected virtual void OnWebMessage(string raw) => WebViewNotificationHelper.HandleWebMessage(AppId, raw, SiteNotificationsEnabled);
+
+    /// <summary>
     /// Override to add page-specific logic (e.g., session detector, special configuration).
     /// </summary>
     /// <param name="core"></param>
@@ -260,11 +440,12 @@ public abstract class WebViewPageBase : Page
     /// Configure for WebView.
     /// </summary>
     /// <param name="core"></param>
-    private static void ConfigureWebView(CoreWebView2 core, WebView2 webViewControl)
+    private static void ConfigureWebView(CoreWebView2 core, WebView2 webViewControl, Func<string, bool> canOpenExternally)
     {
         core.NewWindowRequested += async (s, e) =>
         {
             e.Handled = true;
+            if (!canOpenExternally(e.Uri)) return;
 
             if (!string.IsNullOrEmpty(e.Uri) && e.Uri != "about:blank")
             {

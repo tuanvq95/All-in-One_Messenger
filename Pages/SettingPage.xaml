@@ -15,6 +15,11 @@
                 <!-- Page Title -->
                 <TextBlock Text="Cài đặt" FontSize="28" FontWeight="SemiBold"/>
 
+                <InfoBar x:Name="NotificationNotice"
+                         Severity="Informational"
+                         Closed="NotificationNotice_Closed"
+                         Message="Thông báo hiện tắt cho mọi web. Bật chuông ở web bạn muốn nhận thông báo."/>
+
                 <!-- ── Notification ── -->
                 <Border Padding="16 12"
                         CornerRadius="8"
@@ -78,7 +83,7 @@
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"/>
 
-                        <TextBlock Text="Biểu tượng chuông: luôn chạy nền để nhận thông báo. Biểu tượng trăng: chỉ tải khi mở và tự đóng sau 10 phút không dùng để tiết kiệm RAM."
+                        <TextBlock Text="Chuông bật: nhận thông báo và luôn chạy nền. Chuông tắt: chỉ tải khi mở, sau đó ngủ để tiết kiệm RAM và mở lại nhanh. Tab ngủ tự đóng sau 4 giờ không dùng, hoặc sớm hơn khi máy sắp hết bộ nhớ."
                                    FontSize="13"
                                    Padding="12 0"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -119,7 +124,7 @@
                                                 VerticalAlignment="Center">
                                             <Grid>
                                                 <FontIcon x:Name="GlyphIcon"
-                                                          x:Load="{x:Bind IsGlyphIcon}"
+                                                          x:Load="{x:Bind IsGlyphIcon, Mode=OneWay}"
                                                           Glyph="{x:Bind IconName, Mode=OneWay}"
                                                           FontFamily="Segoe MDL2 Assets"
                                                           FontSize="16"
@@ -128,7 +133,7 @@
                                                           VerticalAlignment="Center"/>
 
                                                 <Image x:Name="ImageIcon"
-                                                       x:Load="{x:Bind IsImageIcon}"
+                                                       x:Load="{x:Bind IsImageIcon, Mode=OneWay}"
                                                        Width="28" Height="28"
                                                        Stretch="UniformToFill"
                                                        HorizontalAlignment="Center"
@@ -142,6 +147,7 @@
                                             <TextBlock Text="{x:Bind Name, Mode=OneWay}" FontWeight="SemiBold" FontSize="13"/>
                                             <TextBlock Text="{x:Bind Url, Mode=OneWay}"
                                                        FontSize="12"
+                                                       Visibility="{x:Bind GetUrlVisibility(Id)}"
                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                        TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
@@ -157,7 +163,7 @@
                                                     Click="EditServer_Click"
                                                     ToolTipService.ToolTip="Chỉnh sửa server"
                                                     Style="{ThemeResource SubtleButtonStyle}"
-                                                    Visibility="{x:Bind GetCustomVisibility(Id)}">
+                                                    Visibility="{x:Bind GetEditVisibility(Id)}">
                                                 <FontIcon FontFamily="Segoe MDL2 Assets"
                                                           Glyph="&#xE70F;"
                                                           FontSize="14"
@@ -176,14 +182,14 @@
                                             </Button>
 
                                             <ToggleButton Tag="{x:Bind Id}"
-                                                          x:Name="RunModeToggle"
-                                                          Click="RunModeToggle_Click"
-                                                          IsChecked="{x:Bind KeepRunning, Mode=TwoWay}"
+                                                          x:Name="NotificationsToggle"
+                                                          Click="NotificationsToggle_Click"
+                                                          IsChecked="{x:Bind NotificationsEnabled, Mode=TwoWay}"
                                                           Style="{StaticResource TitleBarToggleButtonStyle}"
-                                                          AutomationProperties.Name="Luôn chạy nền"
-                                                          ToolTipService.ToolTip="{x:Bind GetTooltipForRunMode(KeepRunning), Mode=OneWay}">
+                                                          AutomationProperties.Name="Nhận thông báo"
+                                                          ToolTipService.ToolTip="{x:Bind GetTooltipForNotifications(NotificationsEnabled), Mode=OneWay}">
                                                 <FontIcon FontSize="16"
-                                                          Glyph="{x:Bind GetIconForRunMode(KeepRunning), Mode=OneWay}"
+                                                          Glyph="{x:Bind GetIconForNotifications(NotificationsEnabled), Mode=OneWay}"
                                                           FontFamily="Segoe MDL2 Assets"/>
                                             </ToggleButton>
 
@@ -217,6 +223,83 @@
                             </StackPanel>
                         </Button>
 
+                    </StackPanel>
+                </Border>
+
+                <!-- ── Connection to the AI server, only while the Claude tab is on ── -->
+                <Border x:Name="RemoteAiCard"
+                        Visibility="Collapsed"
+                        Padding="20 16"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        HorizontalAlignment="Stretch"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Kết nối AI Server"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"/>
+
+                        <TextBox x:Name="RemoteAiUrlBox"
+                                 Margin="12 0"
+                                 Header="Link Web App"
+                                 PlaceholderText="https://script.google.com/macros/s/.../exec"
+                                 IsSpellCheckEnabled="False"
+                                 LostFocus="RemoteAiBox_LostFocus"/>
+
+                        <PasswordBox x:Name="RemoteAiTokenBox"
+                                     Margin="12 0"
+                                     Header="Mã (CLIENT_TOKEN)"
+                                     LostFocus="RemoteAiBox_LostFocus"/>
+
+                        <StackPanel Orientation="Horizontal" Spacing="12" Margin="12 0">
+                            <Button x:Name="RemoteAiCheckButton"
+                                    Content="Kiểm tra kết nối"
+                                    Click="RemoteAiCheck_Click"/>
+                            <ProgressRing x:Name="RemoteAiRing" IsActive="False" Width="20" Height="20"/>
+                        </StackPanel>
+
+                        <InfoBar x:Name="RemoteAiStatus" Margin="12 0" IsClosable="False"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ── Cached files ── -->
+                <Border Padding="16 12"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        HorizontalAlignment="Stretch"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Cache"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"/>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Padding="12 0" Spacing="2">
+                                <TextBlock Text="File tạm của các web trên ổ đĩa. Dọn cache không đăng xuất tài khoản và không mất tin nhắn, nhưng lần mở sau sẽ chậm hơn."
+                                           FontSize="13"
+                                           TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock x:Name="CacheText"
+                                           FontSize="13"
+                                           TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Top">
+                                <ProgressRing x:Name="CacheRing" IsActive="False" Width="20" Height="20"/>
+                                <Button x:Name="ClearCacheButton"
+                                        Content="Dọn cache"
+                                        IsEnabled="False"
+                                        Click="ClearCache_Click"/>
+                            </StackPanel>
+                        </Grid>
                     </StackPanel>
                 </Border>
 

@@ -1,6 +1,7 @@
 ﻿using All_in_One_Messenger.Helper;
 using All_in_One_Messenger.Models;
 using All_in_One_Messenger.Services;
+using All_in_One_Messenger.Services.RemoteAi;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -12,7 +13,9 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.Storage.Pickers;
 
@@ -21,6 +24,7 @@ namespace All_in_One_Messenger.Pages;
 public sealed partial class SettingPage : Page
 {
     public event EventHandler? OnServersReordered;
+    public event EventHandler? OnRemoteAiChanged;
     // Custom server list — bound to ListView in XAML.
     public ObservableCollection<CustomServerInfo> CustomServers { get; } = [];
 
@@ -84,6 +88,8 @@ public sealed partial class SettingPage : Page
         InitializeComponent();
 
         Loaded += SettingPage_Loaded;
+        // The page is created with the window: only count the files when somebody looks
+        RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => { if (Visibility == Visibility.Visible) ShowCacheSize(); });
     }
 
     /// <summary>
@@ -101,41 +107,36 @@ public sealed partial class SettingPage : Page
         else
             RadioToast.IsChecked = true;
 
-        var defaults = new[]
-            {
-                (Id: AppConst.TabMessenger, Name: AppConst.AppIdMessenger, Url:"https://www.messenger.com/",   IconGlyph:"\uE8BD", Order: 0),
-                (Id: AppConst.TabZalo,      Name: AppConst.AppIdZalo,      Url:"https://chat.zalo.me/",        IconGlyph:"\uec42", Order: 1),
-                (Id: AppConst.TabTeams,     Name: AppConst.AppIdTeams,     Url:"https://teams.microsoft.com/", IconGlyph:"\uE902", Order: 2),
-            };
         var servers = AppSettings.GetCustomServers();
-        bool changed = false;
-        foreach (var (id, name, url, icon, order) in defaults.Reverse())
-        {
-            if (!servers.Any(s => s.Id == id))
-            {
-                servers.Insert(0, new CustomServerInfo
-                {
-                    Id = id,
-                    Name = name,
-                    Url = url,
-                    IconName = icon,
-                    Order = order,
-                    IsEnabled = true
-                });
-                changed = true;
-            }
-        }
-
-        if (changed)
+        if (DefaultServers.AddMissing(servers))
             AppSettings.SaveCustomServers(servers);
 
         CustomServers.Clear();
         foreach (var server in servers)
             CustomServers.Add(server);
 
+        ShowNotificationNotice();
+        LoadRemoteAiConnection();
+
         VersionText.Text = $"Phiên bản hiện tại: {GetCurrentVersion()}";
         _isLoading = false;
     }
+
+    /// <summary>
+    /// Notifications used to be on for every site. Tell people who update, until they close the notice.
+    /// </summary>
+    private void ShowNotificationNotice()
+    {
+        if (AppSettings.Get(AppConst.NotificationNoticeKey) is not null) return;
+
+        if (AppSettings.HadSettingsAtStartup)
+            NotificationNotice.IsOpen = true;
+        else
+            AppSettings.Set(AppConst.NotificationNoticeKey, "1");
+    }
+
+    private void NotificationNotice_Closed(InfoBar sender, InfoBarClosedEventArgs args)
+        => AppSettings.Set(AppConst.NotificationNoticeKey, "1");
 
     /// <summary>
     /// Event: change mode notification.
@@ -190,7 +191,7 @@ public sealed partial class SettingPage : Page
 
         var result = await ShowServerDialogAsync(
             "Chỉnh sửa server", "Lưu",
-            server.Name, server.Url, server.IconType, server.IconName);
+            server.Name, server.Url, server.IconType, server.IconName, isClaude: id == AppConst.TabClaude);
         if (result is null) return;
 
         var (name, url, iconName) = result.Value;
@@ -236,14 +237,15 @@ public sealed partial class SettingPage : Page
 
         AppSettings.SaveCustomServers(servers);
         OnServersReordered?.Invoke(this, EventArgs.Empty);
+        ShowRemoteAiCard();
     }
 
     /// <summary>
-    /// Event: Switch between always running and loading only when opened
+    /// Event: Turn the notifications of a site on or off
     /// </summary>
     /// <param name="sender"></param>
     /// <param name="e"></param>
-    private void RunModeToggle_Click(object sender, RoutedEventArgs e)
+    private void NotificationsToggle_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not ToggleButton btn || btn.Tag is not string id) return;
 
@@ -251,9 +253,9 @@ public sealed partial class SettingPage : Page
         var saved = servers.FirstOrDefault(s => s.Id == id);
         if (saved is null) return;
 
-        saved.KeepRunning = btn.IsChecked == true;
+        saved.NotificationsEnabled = btn.IsChecked == true;
         AppSettings.SaveCustomServers(servers);
-        App.MainWindow?.ApplyRunModes(servers);
+        App.MainWindow?.ApplyServerSettings(servers);
     }
 
     /// <summary>
@@ -284,6 +286,49 @@ public sealed partial class SettingPage : Page
         {
             App.MainWindow?.RemoveCustomServerTab(id);
         });
+    }
+
+    private async void ShowCacheSize()
+    {
+        if (CacheRing.IsActive || App.MainWindow is not { } window) return; // counting or clearing already
+
+        SetCacheBusy(true);
+        CacheText.Text = "Đang tính dung lượng...";
+        try { CacheText.Text = $"Đang dùng {WebViewCache.Describe(await window.GetCacheSizeAsync())}."; }
+        catch (Exception ex) { ShowCacheError(ex); }
+        SetCacheBusy(false);
+    }
+
+    /// <summary>
+    /// Event: Delete the cached files of all sites
+    /// </summary>
+    private async void ClearCache_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.MainWindow is not { } window) return;
+
+        SetCacheBusy(true);
+        CacheText.Text = "Đang dọn...";
+        try
+        {
+            long before = await window.GetCacheSizeAsync();
+            await window.ClearCacheAsync();
+            long after = await window.GetCacheSizeAsync();
+            CacheText.Text = $"Đã dọn {WebViewCache.Describe(Math.Max(0, before - after))}, còn {WebViewCache.Describe(after)}.";
+        }
+        catch (Exception ex) { ShowCacheError(ex); }
+        SetCacheBusy(false);
+    }
+
+    private void SetCacheBusy(bool busy)
+    {
+        CacheRing.IsActive = busy;
+        ClearCacheButton.IsEnabled = !busy;
+    }
+
+    private void ShowCacheError(Exception ex)
+    {
+        AppLogger.Log($"[SettingPage] Cache error: {ex.Message}", ex);
+        CacheText.Text = "Không đọc được thư mục cache.";
     }
 
     /// <summary>
@@ -400,7 +445,7 @@ public sealed partial class SettingPage : Page
     /// </summary>
     /// <returns></returns>
     private Task<(string Name, string Url, string IconName)?> ShowServerDialogAsync(
-        string title, string primaryButton, string initName = "", string initUrl = "", IconType iconType = IconType.Glyph, string initIconName = "")
+        string title, string primaryButton, string initName = "", string initUrl = "", IconType iconType = IconType.Glyph, string initIconName = "", bool isClaude = false)
     {
         if (string.IsNullOrEmpty(initIconName))
             initIconName = _iconOptions[0].Glyph;
@@ -415,7 +460,8 @@ public sealed partial class SettingPage : Page
         {
             Header = "URL",
             PlaceholderText = "e.g. https://discord.com/app",
-            Text = initUrl
+            Text = initUrl,
+            Visibility = isClaude ? Visibility.Collapsed : Visibility.Visible
         };
         var errorText = new TextBlock
         {
@@ -456,6 +502,7 @@ public sealed partial class SettingPage : Page
                 MaxHeight = 520
             },
             PrimaryButtonText = primaryButton,
+            SecondaryButtonText = isClaude ? "Trả về mặc định" : string.Empty,
             CloseButtonText = "Hủy",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = XamlRoot,
@@ -469,25 +516,36 @@ public sealed partial class SettingPage : Page
         // Returns the result after the dialog closes
         var tcs = new TaskCompletionSource<(string, string, string)?>();
 
+        void DeleteUnusedIcons(string chosenIcon)
+        {
+            foreach (var path in pendingImages)
+                if (!string.Equals(path, chosenIcon, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(path, initIconName, StringComparison.OrdinalIgnoreCase))
+                    AppSettings.DeleteIconIfLocal(path);
+
+            if (!string.Equals(initIconName, chosenIcon, StringComparison.OrdinalIgnoreCase))
+                AppSettings.DeleteIconIfLocal(initIconName);
+        }
+
         // Block closing the dialog if validation fails
         dialog.PrimaryButtonClick += (d, args) =>
         {
             var name = nameBox.Text.Trim();
             var url = urlBox.Text.Trim();
 
-            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(url))
+            if (string.IsNullOrEmpty(name) || (string.IsNullOrEmpty(url) && !isClaude))
             {
-                errorText.Text = "Vui lòng điền đầy đủ tên và URL.";
+                errorText.Text = isClaude ? "Vui lòng điền tên." : "Vui lòng điền đầy đủ tên và URL.";
                 errorText.Visibility = Visibility.Visible;
                 args.Cancel = true;
                 return;
             }
 
-            if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            if (!isClaude && !url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
                 !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 url = "https://" + url;
 
-            if (!Uri.TryCreate(url, UriKind.Absolute, out _))
+            if (!isClaude && !Uri.TryCreate(url, UriKind.Absolute, out _))
             {
                 errorText.Text = "URL không hợp lệ.";
                 errorText.Visibility = Visibility.Visible;
@@ -495,15 +553,14 @@ public sealed partial class SettingPage : Page
                 return;
             }
 
-            foreach (var path in pendingImages)
-                if (!string.Equals(path, selectedIconName, StringComparison.OrdinalIgnoreCase)
-                    && !string.Equals(path, initIconName, StringComparison.OrdinalIgnoreCase))
-                    AppSettings.DeleteIconIfLocal(path);
-
-            if (!string.Equals(initIconName, selectedIconName, StringComparison.OrdinalIgnoreCase))
-                AppSettings.DeleteIconIfLocal(initIconName);
-
+            DeleteUnusedIcons(selectedIconName);
             tcs.TrySetResult((name, url, selectedIconName));
+        };
+
+        dialog.SecondaryButtonClick += (_, _) =>
+        {
+            DeleteUnusedIcons(AppConst.DefaultClaudeIcon);
+            tcs.TrySetResult((AppConst.AppIdClaude, initUrl, AppConst.DefaultClaudeIcon));
         };
 
         dialog.CloseButtonClick += (_, _) =>
@@ -518,6 +575,67 @@ public sealed partial class SettingPage : Page
         _ = dialog.ShowAsync();
         return tcs.Task;
     }
+
+    #region Connection to the AI server
+    private static readonly HttpClient _remoteAiHttp = RemoteAiClient.CreateHttp();
+
+    private void LoadRemoteAiConnection()
+    {
+        RemoteAiUrlBox.Text = AppSettings.Get(RemoteAiSettings.UrlKey) ?? string.Empty;
+        RemoteAiTokenBox.Password = RemoteAiSettings.Unprotect(AppSettings.Get(RemoteAiSettings.TokenKey)) ?? string.Empty;
+        ShowRemoteAiCard();
+    }
+
+    private void ShowRemoteAiCard() => RemoteAiCard.Visibility =
+        CustomServers.Any(s => s.Id == AppConst.TabClaude && s.IsEnabled) ? Visibility.Visible : Visibility.Collapsed;
+
+    private void RemoteAiBox_LostFocus(object sender, RoutedEventArgs e) => SaveRemoteAiConnection();
+
+    private void SaveRemoteAiConnection()
+    {
+        string url = RemoteAiUrlBox.Text.Trim();
+        string token = RemoteAiTokenBox.Password.Trim();
+        bool urlChanged = url != (AppSettings.Get(RemoteAiSettings.UrlKey) ?? string.Empty);
+        bool tokenChanged = token != (RemoteAiSettings.Unprotect(AppSettings.Get(RemoteAiSettings.TokenKey)) ?? string.Empty);
+
+        if (urlChanged) AppSettings.Set(RemoteAiSettings.UrlKey, url);
+        if (tokenChanged) AppSettings.Set(RemoteAiSettings.TokenKey, token.Length == 0 ? string.Empty : RemoteAiSettings.Protect(token));
+        if (urlChanged || tokenChanged) OnRemoteAiChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Event: Save the link and the token, then try them
+    /// </summary>
+    private async void RemoteAiCheck_Click(object sender, RoutedEventArgs e)
+    {
+        SaveRemoteAiConnection();
+        RemoteAiCheckButton.IsEnabled = false;
+        RemoteAiStatus.IsOpen = false;
+        RemoteAiRing.IsActive = true;
+
+        try
+        {
+            var status = await ConnectionCheck.RunAsync(_remoteAiHttp, RemoteAiUrlBox.Text, RemoteAiTokenBox.Password, CancellationToken.None);
+            RemoteAiStatus.Message = status.Text;
+            RemoteAiStatus.Severity = status.Level switch
+            {
+                ConnectionLevel.Good => InfoBarSeverity.Success,
+                ConnectionLevel.Warning => InfoBarSeverity.Warning,
+                _ => InfoBarSeverity.Error
+            };
+            RemoteAiStatus.IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[SettingPage] RemoteAiCheck_Click error: {ex.Message}", ex);
+        }
+        finally
+        {
+            RemoteAiRing.IsActive = false;
+            RemoteAiCheckButton.IsEnabled = true;
+        }
+    }
+    #endregion
 
     /// <summary>
     /// Handle drag-and-drop server events on a list of custom servers.
@@ -694,8 +812,9 @@ public sealed partial class SettingPage : Page
                 Visibility = initIsImage ? Visibility.Collapsed : Visibility.Visible
             };
 
-            if (initIsImage && File.Exists(initialIconName))
-                thumb.Source = new BitmapImage(new Uri(initialIconName, UriKind.Absolute));
+            string initialPath = ServerIcon.ResolvePath(initialIconName);
+            if (initIsImage && File.Exists(initialPath))
+                thumb.Source = new BitmapImage(new Uri(initialPath, UriKind.Absolute));
             else if (initIsImage)
             {
                 thumb.Visibility = Visibility.Collapsed;

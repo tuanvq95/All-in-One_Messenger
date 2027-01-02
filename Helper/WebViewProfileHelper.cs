@@ -21,6 +21,8 @@ public static class WebViewProfileHelper
         "Profiles"
     );
 
+    public static string GetPath(string profileName) => Path.Combine(BasePath, profileName);
+
     /// <summary>
     /// Get or create a new CoreWebView2Environment for the specified profile.
     /// Each profile has its own userData folder — ensuring independent sessions between applications.
@@ -40,7 +42,7 @@ public static class WebViewProfileHelper
             if (_cache.TryGetValue(profileName, out cached))
                 return cached;
 
-            string profilePath = Path.Combine(BasePath, profileName);
+            string profilePath = GetPath(profileName);
             Directory.CreateDirectory(profilePath);
 
             var options = new CoreWebView2EnvironmentOptions
@@ -101,7 +103,7 @@ public static class WebViewProfileHelper
     {
         InvalidateProfile(profileName);
 
-        string profilePath = Path.Combine(BasePath, profileName);
+        string profilePath = GetPath(profileName);
         if (Directory.Exists(profilePath))
         {
             try { Directory.Delete(profilePath, recursive: true); }
