@@ -341,9 +341,11 @@ public class RemoteAiService(Func<IRemoteAiClient?> connect, Func<DateTimeOffset
         foreach (var (commandId, sessionId) in active) _unfinished[commandId] = (sessionId, 0);
 
         var busy = _unfinished.Values.Select(c => c.SessionId).ToHashSet();
-        var ready = finished.Select(c => c.Value.SessionId).Where(id => !busy.Contains(id)).ToHashSet();
+        var existing = view.Sessions.Select(s => s.SessionId).ToHashSet();
+        var ready = finished.Select(c => c.Value.SessionId).Where(id => !busy.Contains(id) && existing.Contains(id)).ToHashSet();
         var waiting = view.Approvals.Where(a => !_approvals.Contains(a.ApprovalId)).Select(a => a.SessionId).ToHashSet();
         _approvals = view.Approvals.Select(a => a.ApprovalId).ToHashSet();
+        _unread.IntersectWith(existing); // the others were deleted
 
         if (!_notificationsEnabled || IsWatched) return;
         _unread.UnionWith(ready);

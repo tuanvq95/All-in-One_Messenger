@@ -16,6 +16,7 @@
         <symbol id="i-refresh" viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5V7h-3.5"/></symbol>
         <symbol id="i-send" viewBox="0 0 20 20"><path d="M10 16V4M5 9l5-5 5 5"/></symbol>
         <symbol id="i-stop" viewBox="0 0 20 20"><rect x="6" y="6" width="8" height="8" rx="1" fill="currentColor"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M5.5 6l.7 10h7.6l.7-10M8.5 9v4M11.5 9v4"/></symbol>
         <symbol id="i-down" viewBox="0 0 20 20"><path d="M10 4v12M5 11l5 5 5-5"/></symbol>
     </svg>
 
@@ -34,6 +35,7 @@
                 <button type="button" id="toggle-sidebar" class="icon-button" aria-label="Danh sách cuộc chat" title="Danh sách cuộc chat"><svg class="icon"><use href="#i-menu"/></svg></button>
                 <div id="heading"><h1 id="title"></h1><p id="subtitle"></p></div>
                 <p id="host" role="status"></p>
+                <button type="button" id="delete-chat" class="icon-button" aria-label="Xóa cuộc chat" title="Xóa cuộc chat" hidden><svg class="icon"><use href="#i-trash"/></svg></button>
                 <button type="button" id="refresh" class="icon-button" aria-label="Làm mới" title="Làm mới"><svg class="icon"><use href="#i-refresh"/></svg></button>
             </header>
 
@@ -80,5 +82,15 @@
             </footer>
         </main>
     </div>
+
+    <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-text">
+        <h2 id="delete-title"></h2>
+        <p id="delete-running" class="problem" hidden>Cuộc chat đang chạy. Lượt này sẽ bị ngắt.</p>
+        <p id="delete-text"></p>
+        <div id="delete-bar">
+            <button type="button" id="delete-cancel" class="secondary" autofocus>Hủy</button>
+            <button type="button" id="delete-confirm" class="primary">Xóa</button>
+        </div>
+    </dialog>
 </body>
 </html>

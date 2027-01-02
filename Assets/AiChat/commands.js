@@ -5,6 +5,7 @@ const SYSTEM_COMMANDS = [
     ['/stop', 'Ngắt lượt đang chạy'],
     ['/resume', 'Mở lại cuộc chat đã đóng hoặc bị lỗi'],
     ['/end', 'Đóng cuộc chat'],
+    ['/delete', 'Xóa hẳn cuộc chat'],
     ['/clear', 'Xóa ngữ cảnh, bắt đầu lại trong cuộc chat này'],
     ['/compact', 'Nén ngữ cảnh'],
     ['/context', 'Xem mức dùng ngữ cảnh'],

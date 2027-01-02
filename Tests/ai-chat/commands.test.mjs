@@ -7,7 +7,7 @@ const names = (text) => suggest(text, samples).map((s) => s.name);
 
 test('a slash shows the system commands and the samples', () => {
     const all = names('/');
-    for (const name of ['/help', '/stop', '/resume', '/model', '/mode', '/ok', '/no', '/review', '/Dich']) assert.ok(all.includes(name), name);
+    for (const name of ['/help', '/stop', '/resume', '/model', '/mode', '/ok', '/no', '/delete', '/review', '/Dich']) assert.ok(all.includes(name), name);
     for (const name of ['/open', '/new']) assert.ok(!all.includes(name), name);
     assert.ok(suggest('/', samples).every((s) => typeof s.description === 'string'));
 });

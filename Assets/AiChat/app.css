@@ -198,6 +198,14 @@ footer { position: relative; padding: 0 1.5rem 1rem; }
 #to-bottom { position: absolute; bottom: calc(100% + 0.5rem); left: calc(50% - 1.125rem); border: 1px solid var(--line); border-radius: 50%; background: var(--raised); }
 #to-bottom:hover { background: var(--hover); }
 
+/* ── Question before a chat is deleted ── */
+#delete-dialog { width: min(26rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); color: var(--text); box-shadow: 0 4px 16px rgb(0 0 0 / 15%); }
+#delete-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+#delete-dialog h2 { font-size: 1.0625rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+#delete-dialog p { margin-top: 0.5rem; font-size: 0.875rem; }
+#delete-text { color: var(--muted); }
+#delete-bar { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
+
 /* ── Narrow window: the chats slide over the conversation ── */
 @media (max-width: 45rem) {
     #app { grid-template-columns: minmax(0, 1fr); }

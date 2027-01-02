@@ -94,8 +94,11 @@ public class RemoteAiServiceTests
         Rev = rev,
         ServerTime = Online,
         LastContact = lastContact ?? Online,
+        Sessions = [Chat("a"), Chat("b"), Chat("s-new")],
         Active = busy ? [new("cmd-1", "a", "RUNNING")] : []
     };
+
+    private static SessionInfo Chat(string id) => new(id, id, "claude", "p", "IDLE", "", Online);
 
     private static ViewResult Unchanged(long rev) => new() { Unchanged = true, Rev = rev, ServerTime = Online, LastContact = Online };
 
@@ -423,6 +426,28 @@ public class RemoteAiServiceTests
         w.Answer = () => View(5);
         w.Advance(15);
         Assert.Equal([RemoteAiNotice.ReplyReady], w.Notices);
+    }
+
+    [Fact]
+    public async Task A_deleted_chat_is_not_a_new_reply()
+    {
+        var w = await LeftWhileBusyAsync();
+        w.Answer = () => View(2) with { Sessions = [Chat("b")] };
+        w.Advance(15);
+        Assert.Empty(w.Notices);
+        Assert.Equal(0, w.Service.UnreadSessions);
+    }
+
+    [Fact]
+    public async Task Deleting_a_chat_takes_its_unread_mark_away()
+    {
+        var w = await LeftWhileBusyAsync();
+        w.Answer = () => View(2) with { Active = [new("cmd-2", "b", "RUNNING")] }; // the chat "a" is done
+        w.Advance(15);
+        Assert.Equal(1, w.Service.UnreadSessions);
+        w.Answer = () => View(3) with { Sessions = [Chat("b")], Active = [new("cmd-2", "b", "RUNNING")] };
+        w.Advance(15);
+        Assert.Equal(0, w.Service.UnreadSessions);
     }
 
     [Fact]

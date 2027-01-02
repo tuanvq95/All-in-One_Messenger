@@ -172,6 +172,9 @@ export function stopState(state) {
     return hasUnfinished(state, /^\/stop$/) ? 'stopping' : 'possible';
 }
 
+/** True from the moment the open chat was told to go until it is gone, or the AI server refused. */
+export const isDeleting = (state) => hasUnfinished(state, /^\/delete$/);
+
 /** The conversation of the open session, oldest first. */
 export function messagesOf(state) {
     const partsOf = new Map();

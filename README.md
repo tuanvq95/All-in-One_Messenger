@@ -120,6 +120,7 @@ Dùng khi bạn đã cài agent remote-ai-cli trên AI Server và triển khai W
 Trong cuộc chat:
 
 - **Duyệt và dừng**: khi AI Server xin phép làm gì, thẻ duyệt hiện phía trên ô nhập với nút **Đồng ý** và **Từ chối**. Nút **Dừng** ngắt lượt đang chạy.
+- **Xóa**: nút thùng rác ở đầu cuộc chat xóa cuộc chat và lịch sử của nó khỏi app, Google Sheet và AI Server, sau khi hỏi lại. File hội thoại do Claude hoặc Codex tự lưu trên AI Server vẫn còn. Cần bản Apps Script và agent có lệnh `/delete`.
 - **Lệnh**: gõ `/` để chọn lệnh hệ thống hoặc lệnh mẫu. Nút **Model** và ô **Chế độ** đổi model và mức quyền trong giới hạn của AI Server.
 - **Thông báo**: bật chuông ở dòng Claude để được báo khi có phản hồi mới hoặc cần duyệt. Thông báo không kèm nội dung chat. Trang vẫn tự đóng sau 10 phút không dùng vì app tự theo dõi.
 - **Số lần gọi Google**: app hỏi Web App một lần khi mở tab, đổi cuộc chat, quay lại cửa sổ hoặc nhấn làm mới. Nếu bật chuông, app hỏi thêm một lần lúc khởi động. Ngoài ra app chỉ hỏi khi có lệnh đang chờ hoặc đang chạy.

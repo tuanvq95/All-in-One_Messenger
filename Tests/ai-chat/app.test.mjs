@@ -17,6 +17,9 @@ async function openPage(stored = {}) {
     const { window } = new JSDOM(HTML, { url: 'https://ai-chat.example/index.html' });
     for (const [key, value] of Object.entries(stored)) window.localStorage.setItem(key, value);
     window.chrome = { webview };
+    // jsdom knows the element but not these two
+    window.HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
+    window.HTMLDialogElement.prototype.close ??= function () { this.open = false; };
     webview.posts = [];
     const copied = [];
     Object.assign(globalThis, {
@@ -554,4 +557,65 @@ test('a typed /new opens the chat it created', async () => {
     page.press();
     page.receive({ type: 'sendResult', commandId: page.posts('send')[0].commandId, ok: true, sessionId: 'n', status: 'PENDING', error: '' });
     assert.equal(page.posts('open').at(-1).sessionId, 'n');
+});
+
+test('a chat is deleted only after it was confirmed, also when it is closed', async () => {
+    const page = await openChat('a', { sessions: [session('a', { status: 'CLOSED' }), session('b')] });
+    page.click(page.$('delete-chat'));
+    assert.equal(page.$('delete-dialog').open, true);
+    assert.match(page.$('delete-title').textContent, /Chat a/);
+    page.click(page.$('delete-cancel'));
+    assert.equal(page.$('delete-dialog').open, false);
+    assert.equal(page.posts('send').length, 0);
+
+    page.click(page.$('delete-chat'));
+    page.click(page.$('delete-confirm'));
+    assert.equal(page.$('delete-dialog').open, false);
+    const [sent] = page.posts('send');
+    assert.deepEqual([sent.sessionId, sent.text], ['a', '/delete']);
+    assert.equal(page.$('delete-chat').disabled, true);
+    page.receive({ type: 'sendResult', commandId: sent.commandId, ok: true, sessionId: 'a', status: 'PENDING', error: '' });
+    page.receive(view('a', { commands: [command(sent.commandId, '/delete', 'PENDING')] }));
+    assert.equal(page.$('delete-chat').disabled, true);
+
+    page.receive(view('a', { sessions: [session('b')] }));
+    assert.deepEqual(page.titles(), ['Chat b']);
+    assert.equal(page.$('title').textContent, 'Cuộc chat mới');
+    assert.equal(page.$('delete-chat').hidden, true, 'a new chat has nothing to delete');
+});
+
+test('a chat that could not be deleted can be tried again', async () => {
+    const page = await openChat('a', { commands: [command('c1', '/delete', 'FAILED', 'Lệnh quá hạn')] });
+    assert.match(page.$('messages').textContent, /Lệnh quá hạn/);
+    assert.equal(page.$('delete-chat').disabled, false);
+});
+
+test('a typed /delete asks too and keeps the text when it was cancelled', async () => {
+    const page = await openChat('a');
+    page.type('/delete');
+    page.press();
+    assert.equal(page.posts('send').length, 0);
+    page.click(page.$('delete-cancel'));
+    assert.equal(page.$('input').value, '/delete');
+    page.press();
+    page.click(page.$('delete-confirm'));
+    assert.equal(page.posts('send').length, 1);
+    assert.equal(page.$('input').value, '');
+});
+
+test('the question names a running chat and closes when that chat is gone', async () => {
+    const page = await openChat('a', { sessions: [session('a', { status: 'RUNNING' }), session('b')] });
+    page.click(page.$('delete-chat'));
+    assert.equal(page.$('delete-running').hidden, false);
+    page.receive(view('a', { sessions: [session('b')] }));
+    assert.equal(page.$('delete-dialog').open, false);
+    assert.equal(page.posts('send').length, 0);
+});
+
+test('what was being written is not deleted with the button', async () => {
+    const page = await openChat('a');
+    page.type('đang viết dở');
+    page.click(page.$('delete-chat'));
+    page.click(page.$('delete-confirm'));
+    assert.equal(page.$('input').value, 'đang viết dở');
 });

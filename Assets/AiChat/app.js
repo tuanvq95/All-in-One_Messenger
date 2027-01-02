@@ -1,7 +1,7 @@
 import { listen, post } from './bridge.js';
 import { modesFor, suggest } from './commands.js';
 import { renderMarkdown } from './render.js';
-import { createsSession, hasUnsent, initialState, isBusy, messagesOf, pendingApproval, reduce, stopState } from './state.js';
+import { createsSession, hasUnsent, initialState, isBusy, isDeleting, messagesOf, pendingApproval, reduce, stopState } from './state.js';
 import * as store from './storage.js';
 
 const MAX_TEXT_LENGTH = 45_000; // a cell of the sheet, see Config.js in remote-ai-cli
@@ -27,6 +27,7 @@ let drawnApproval = ''; // id of the request on the card
 let isApprovalNew = false; // appeared only just now
 let typedFor = null; // id of the request that was shown when the "/" was typed
 let hasApprovalChanged = false; // since then
+let chatToDelete = null; // { sessionId, isTyped } while the page asks whether to delete it
 
 // ── Changes ─────────────────────────────────────────────────────────────────
 
@@ -106,6 +107,24 @@ function stop() {
     if (stopState(state) === 'possible') send('/stop');
 }
 
+function askDelete(isTyped) {
+    const session = currentSession();
+    if (!session || isDeleting(state)) return;
+    chatToDelete = { sessionId: session.sessionId, isTyped };
+    $('delete-title').textContent = `Xóa “${sessionTitle(session)}”?`;
+    $('delete-text').textContent = 'Lịch sử của cuộc chat sẽ bị xóa khỏi app, Google Sheet và AI Server. '
+        + `Bản gốc do ${providerName(session.provider)} lưu trên AI Server vẫn còn.`;
+    $('delete-dialog').showModal();
+    renderDelete();
+}
+
+function confirmDelete() {
+    const { isTyped } = chatToDelete;
+    $('delete-dialog').close();
+    if (isTyped) clearInput();
+    send('/delete');
+}
+
 // ── What is possible now ────────────────────────────────────────────────────
 
 const currentSession = () => state.sessions.find((s) => s.sessionId === state.sessionId);
@@ -113,7 +132,7 @@ const couldNotBeCreated = () => state.commands.some((c) => createsSession(c) && 
 
 function canSend() {
     const text = $('input').value.trim();
-    if (!text || text.length > MAX_TEXT_LENGTH || !state.configured || !state.loaded) return false;
+    if (!text || text.length > MAX_TEXT_LENGTH || !state.configured || !state.loaded || isDeleting(state)) return false;
     if (ANSWER.test(text) && (isApprovalNew || pendingApproval(state)?.locked)) return false;
     if (state.sessionId) return currentSession()?.status !== 'CLOSED' && !couldNotBeCreated();
     return $('new-project').value !== '' && !state.sending.some((s) => s.commandId === state.newChatId && s.status === 'SENDING');
@@ -136,11 +155,19 @@ function submitInput() {
         renderComposer();
         return;
     }
+    if (text === '/delete' && state.sessionId) {
+        askDelete(true);
+        return;
+    }
+    clearInput();
+    send(text);
+    fitInput();
+}
+
+function clearInput() {
     $('input').value = '';
     noteTypedCommand();
     store.saveDraft(state.sessionId, '');
-    send(text);
-    fitInput();
 }
 
 // ── Commands, model, mode ────────────────────────────────────────────────────
@@ -369,6 +396,17 @@ function renderHeader() {
     }[state.connection.state] ?? ['', ''];
     $('host').className = className;
     $('host').textContent = text;
+    renderDelete();
+}
+
+function renderDelete() {
+    const session = currentSession();
+    $('delete-chat').hidden = !session;
+    $('delete-chat').disabled = isDeleting(state);
+    $('delete-chat').title = isDeleting(state) ? 'Đang xóa...' : 'Xóa cuộc chat';
+    if (!$('delete-dialog').open) return;
+    if (session?.sessionId !== chatToDelete.sessionId) $('delete-dialog').close(); // deleted elsewhere
+    $('delete-running').hidden = !isBusy(state);
 }
 
 function renderBlank() {
@@ -555,6 +593,9 @@ $('toggle-closed').addEventListener('click', () => { showsClosed = !showsClosed;
 $('toggle-sidebar').addEventListener('click', () => document.body.classList.toggle('show-sidebar'));
 $('scrim').addEventListener('click', () => document.body.classList.remove('show-sidebar'));
 $('refresh').addEventListener('click', refresh);
+$('delete-chat').addEventListener('click', () => askDelete(false));
+$('delete-cancel').addEventListener('click', () => $('delete-dialog').close());
+$('delete-confirm').addEventListener('click', confirmDelete);
 $('to-bottom').addEventListener('click', scrollToBottom);
 $('scroller').addEventListener('scroll', renderToBottom, { passive: true });
 $('send').addEventListener('click', () => { submitInput(); $('input').focus(); });
@@ -584,8 +625,8 @@ $('model-name').addEventListener('keydown', (event) => {
 });
 $('mode').addEventListener('change', saveMode);
 document.addEventListener('keydown', (event) => {
-    // An option has the focus while its list is open: Escape closes that list first
-    if (event.key === 'Escape' && !event.target.closest?.('option')) document.body.classList.remove('show-sidebar');
+    // An option has the focus while its list is open: Escape closes that list (or the question) first
+    if (event.key === 'Escape' && !event.target.closest?.('option, dialog')) document.body.classList.remove('show-sidebar');
 });
 document.addEventListener('click', async (event) => {
     const link = event.target.closest?.('a[href]');
