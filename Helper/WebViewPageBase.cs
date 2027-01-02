@@ -24,6 +24,7 @@ public abstract class WebViewPageBase : Page
     private DateTime _lastUsedAt = DateTime.UtcNow;
     private bool _notificationsEnabled = false;
     private bool _isTabEnabled = true;
+    private bool _isWindowAway = false;
 
     public bool IsReady => _isReady;
 
@@ -47,7 +48,7 @@ public abstract class WebViewPageBase : Page
         set { _notificationsEnabled = value; OnSwitchesChanged(); }
     }
 
-    /// <summary>True: stays loaded in the background to receive notifications. False: only loaded while in use.</summary>
+    /// <summary>True: stays loaded and running to receive notifications. False: sleeps while it is not in use.</summary>
     public virtual bool KeepsPageLoaded => NotificationsEnabled;
 
     /// <summary>False when the user has hidden this tab from the menu.</summary>
@@ -56,6 +57,9 @@ public abstract class WebViewPageBase : Page
         get => _isTabEnabled;
         set { _isTabEnabled = value; OnSwitchesChanged(); }
     }
+
+    /// <summary>The open tab of a window that can be seen. Any other tab may sleep.</summary>
+    private bool IsInUse => Visibility == Visibility.Visible && !_isWindowAway;
 
     /// <summary>Called after NotificationsEnabled or IsTabEnabled has been set.</summary>
     protected virtual void OnSwitchesChanged() { }
@@ -151,7 +155,7 @@ public abstract class WebViewPageBase : Page
     /// </summary>
     public void ReloadIfPending()
     {
-        if (!_reloadPending || Visibility == Visibility.Visible) return;
+        if (!_reloadPending || IsInUse) return;
         if (_webView?.CoreWebView2 is { } core && IsBusy(core)) return;
 
         ReloadWithSettings();
@@ -160,7 +164,7 @@ public abstract class WebViewPageBase : Page
     private void ReloadWithSettings()
     {
         Unload();
-        if (Visibility == Visibility.Visible || KeepsPageLoaded) _ = LoadAsync();
+        if (IsInUse || KeepsPageLoaded) _ = LoadAsync();
     }
 
     private async Task StopNotificationsAsync(CoreWebView2 core)
@@ -190,6 +194,21 @@ public abstract class WebViewPageBase : Page
     }
 
     /// <summary>
+    /// Call when the window has been minimized for a while (true) and when it is back (false).
+    /// Until then the open tab is treated like a hidden one.
+    /// </summary>
+    public void SetWindowAway(bool away)
+    {
+        if (_isWindowAway == away) return;
+
+        _isWindowAway = away;
+        if (Visibility != Visibility.Visible) return;
+
+        if (away) _ = EnterBackgroundAsync();
+        else OnShown();
+    }
+
+    /// <summary>
     /// Call after the tab is hidden, or when NotificationsEnabled changes while it is hidden.
     /// </summary>
     public async Task EnterBackgroundAsync()
@@ -210,7 +229,7 @@ public abstract class WebViewPageBase : Page
                 // The WebView only becomes invisible some time after the page is collapsed;
                 // suspending before that always fails with ERROR_INVALID_STATE.
                 await Task.Delay(SuspendDelay);
-                if (_webView?.CoreWebView2 != core || KeepsPageLoaded || Visibility == Visibility.Visible) return;
+                if (_webView?.CoreWebView2 != core || KeepsPageLoaded || IsInUse) return;
 
                 if (!IsBusy(core) && !core.IsSuspended) await core.TrySuspendAsync();
             }
@@ -228,19 +247,53 @@ public abstract class WebViewPageBase : Page
     }
 
     /// <summary>
-    /// Unload a tab that does not wait for notifications and has not been used for the given time.
+    /// How long a tab that does not wait for notifications has not been used. Null while it must stay open.
+    /// Call regularly: a page that could not be suspended before gets another chance.
     /// </summary>
-    public void UnloadIfIdle(TimeSpan idleTime)
+    public IdleTab<WebViewPageBase>? CheckIdle()
     {
-        if (_webView is null || KeepsPageLoaded) return;
+        if (_webView is null) return null;
 
-        if (Visibility == Visibility.Visible || (_webView.CoreWebView2 is { } core && IsBusy(core)))
+        var core = _webView.CoreWebView2;
+        if (KeepsPageLoaded || IsInUse || (core is not null && IsBusy(core)))
         {
             _lastUsedAt = DateTime.UtcNow;
-            return;
+            return null;
         }
 
-        if (DateTime.UtcNow - _lastUsedAt >= idleTime) Unload();
+        bool isAsleep = core is not null && IsAsleep(core);
+        if (!isAsleep) _ = EnterBackgroundAsync();
+        return new(this, DateTime.UtcNow - _lastUsedAt, isAsleep);
+    }
+
+    private static bool IsAsleep(CoreWebView2 core)
+    {
+        try { return core.IsSuspended; }
+        catch (Exception) { return false; } // the browser process has crashed or exited
+    }
+
+    /// <summary>
+    /// Remove what the website can download again. Logins, settings and messages stay.
+    /// </summary>
+    public async Task ClearCacheAsync()
+    {
+        try
+        {
+            if (_webView is null)
+            {
+                string path = WebViewProfileHelper.GetPath(AppId);
+                await Task.Run(() => WebViewCache.Delete(path));
+            }
+            else if (_webView.CoreWebView2 is { } core)
+            {
+                await core.Profile.ClearBrowsingDataAsync(
+                    CoreWebView2BrowsingDataKinds.DiskCache | CoreWebView2BrowsingDataKinds.CacheStorage);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[WebViewPageBase] ClearCache:{AppId} error: {ex.Message}", ex);
+        }
     }
 
     // A call, media playback or a download must not be interrupted
@@ -319,7 +372,7 @@ public abstract class WebViewPageBase : Page
 
                 _isReady = true;
                 firstNavigation.TrySetResult();
-                if (Visibility != Visibility.Visible) _ = EnterBackgroundAsync();
+                if (!IsInUse) _ = EnterBackgroundAsync();
             };
 
             webView.Source = StartUri;

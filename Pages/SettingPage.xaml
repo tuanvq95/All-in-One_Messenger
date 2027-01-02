@@ -83,7 +83,7 @@
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    TextWrapping="Wrap"/>
 
-                        <TextBlock Text="Chuông bật: nhận thông báo và luôn chạy nền. Chuông tắt: chỉ tải khi mở, tự đóng sau 10 phút không dùng để tiết kiệm RAM."
+                        <TextBlock Text="Chuông bật: nhận thông báo và luôn chạy nền. Chuông tắt: chỉ tải khi mở, sau đó ngủ để tiết kiệm RAM và mở lại nhanh. Tab ngủ tự đóng sau 4 giờ không dùng, hoặc sớm hơn khi máy sắp hết bộ nhớ."
                                    FontSize="13"
                                    Padding="12 0"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -260,6 +260,46 @@
                         </StackPanel>
 
                         <InfoBar x:Name="RemoteAiStatus" Margin="12 0" IsClosable="False"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- ── Cached files ── -->
+                <Border Padding="16 12"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        HorizontalAlignment="Stretch"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="Cache"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"/>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Padding="12 0" Spacing="2">
+                                <TextBlock Text="File tạm của các web trên ổ đĩa. Dọn cache không đăng xuất tài khoản và không mất tin nhắn, nhưng lần mở sau sẽ chậm hơn."
+                                           FontSize="13"
+                                           TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock x:Name="CacheText"
+                                           FontSize="13"
+                                           TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Top">
+                                <ProgressRing x:Name="CacheRing" IsActive="False" Width="20" Height="20"/>
+                                <Button x:Name="ClearCacheButton"
+                                        Content="Dọn cache"
+                                        IsEnabled="False"
+                                        Click="ClearCache_Click"/>
+                            </StackPanel>
+                        </Grid>
                     </StackPanel>
                 </Border>
 

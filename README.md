@@ -17,7 +17,8 @@
 - **Mica backdrop**: Hiệu ứng trong suốt Mica của Windows 11.
 - **Tự động lưu cài đặt**: Toàn bộ cài đặt (theme, chế độ thông báo, danh sách server tùy chỉnh) được lưu vào `%LOCALAPPDATA%\AllMessenger\settings.json`.
 - **Khởi động nhanh**: Màn hình chờ hiện trong lúc các tab tải, tối đa 10 giây. Tab dùng gần nhất được tải trước, tab nào chưa xong thì tải tiếp ở chế độ nền.
-- **Tiết kiệm RAM theo từng tab**: Trong Cài đặt, bật chuông để web nhận thông báo và luôn chạy nền. Chuông tắt (mặc định): không có thông báo, chỉ tải khi mở, tự đóng sau 10 phút không dùng. Tab đã ẩn không được tải.
+- **Tiết kiệm RAM theo từng tab**: Trong Cài đặt, bật chuông để web nhận thông báo và luôn chạy nền. Chuông tắt (mặc định): không có thông báo, chỉ tải khi mở, sau đó ngủ khi bạn chuyển tab hoặc thu nhỏ cửa sổ quá 3 phút, và mở lại ngay khi bấm vào. Tab ngủ tự đóng sau 4 giờ không dùng, hoặc sớm hơn khi máy sắp hết bộ nhớ. Trang không ngủ được thì đóng sau 10 phút. Tab đã ẩn không được tải.
+- **Dọn cache**: nút trong Cài đặt xóa file tạm của các web, không đăng xuất tài khoản.
 - **Cập nhật phiên bản**: Màn hình setting có thể kiểm tra phiên bản mới nhất và chọn dowload về.
 
 ---
@@ -122,7 +123,7 @@ Trong cuộc chat:
 - **Duyệt và dừng**: khi AI Server xin phép làm gì, thẻ duyệt hiện phía trên ô nhập với nút **Đồng ý** và **Từ chối**. Nút **Dừng** ngắt lượt đang chạy.
 - **Xóa**: nút thùng rác ở đầu cuộc chat xóa cuộc chat và lịch sử của nó khỏi app, Google Sheet và AI Server, sau khi hỏi lại. File hội thoại do Claude hoặc Codex tự lưu trên AI Server vẫn còn. Cần bản Apps Script và agent có lệnh `/delete`.
 - **Lệnh**: gõ `/` để chọn lệnh hệ thống hoặc lệnh mẫu. Nút **Model** và ô **Chế độ** đổi model và mức quyền trong giới hạn của AI Server.
-- **Thông báo**: bật chuông ở dòng Claude để được báo khi có phản hồi mới hoặc cần duyệt. Thông báo không kèm nội dung chat. Trang vẫn tự đóng sau 10 phút không dùng vì app tự theo dõi.
+- **Thông báo**: bật chuông ở dòng Claude để được báo khi có phản hồi mới hoặc cần duyệt. Thông báo không kèm nội dung chat. Trang vẫn ngủ khi không dùng vì app tự theo dõi.
 - **Số lần gọi Google**: app hỏi Web App một lần khi mở tab, đổi cuộc chat, quay lại cửa sổ hoặc nhấn làm mới. Nếu bật chuông, app hỏi thêm một lần lúc khởi động. Ngoài ra app chỉ hỏi khi có lệnh đang chờ hoặc đang chạy.
 
 ---

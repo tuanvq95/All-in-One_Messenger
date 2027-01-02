@@ -18,6 +18,8 @@
   <ItemGroup>
     <Compile Include="..\Helper\AppConst.cs" Link="App\AppConst.cs" />
     <Compile Include="..\Helper\ServerIcon.cs" Link="App\ServerIcon.cs" />
+    <Compile Include="..\Helper\TabMemory.cs" Link="App\TabMemory.cs" />
+    <Compile Include="..\Helper\WebViewCache.cs" Link="App\WebViewCache.cs" />
     <Compile Include="..\Models\CustomServerInfo.cs" Link="App\CustomServerInfo.cs" />
     <Compile Include="..\Models\DefaultServers.cs" Link="App\DefaultServers.cs" />
     <Compile Include="..\Services\RemoteAi\*.cs" LinkBase="App\RemoteAi" />

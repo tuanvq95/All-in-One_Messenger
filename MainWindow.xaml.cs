@@ -50,7 +50,8 @@ public sealed partial class MainWindow : Window
     // The splash stays while the tabs load: 5s, plus 5s more if they are still loading
     private static readonly TimeSpan MaxStartupWait = TimeSpan.FromSeconds(5 + 5);
     private static readonly TimeSpan BackgroundLoadTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan IdleUnloadTime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan MaxTimeMinimized = TimeSpan.FromMinutes(3);
+    private DateTime? _minimizedAt;
     private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromMinutes(1) };
 
     public MainWindow()
@@ -125,7 +126,12 @@ public sealed partial class MainWindow : Window
             NotificationService.Instance.SetWindowActive(isActive);
             ClaudePage.SetWindowActive(isActive);
         };
-        VisibilityChanged += (_, a) => ClaudePage.SetWindowVisible(a.Visible);
+        VisibilityChanged += (_, a) =>
+        {
+            _minimizedAt = a.Visible ? null : DateTime.UtcNow;
+            if (a.Visible) SetWindowAway(false);
+            ClaudePage.SetWindowVisible(a.Visible);
+        };
 
         NotificationService.Instance.TabBadgeChanged += OnTabBadgeChanged;
         NotificationService.Instance.TabRequested += appId =>
@@ -142,15 +148,42 @@ public sealed partial class MainWindow : Window
         SettingPage.OnServersReordered += (_, _) => RebuildCustomNavItems();
         SettingPage.OnRemoteAiChanged += (_, _) => ClaudePage.Reconnect();
 
-        _idleTimer.Tick += (_, _) =>
-        {
-            foreach (var page in GetPages())
-            {
-                page.ReloadIfPending();
-                page.UnloadIfIdle(IdleUnloadTime);
-            }
-        };
+        _idleTimer.Tick += (_, _) => ReleaseMemory();
         _idleTimer.Start();
+    }
+
+    /// <summary>
+    /// Let the tabs that nobody uses sleep, and close those that were forgotten.
+    /// </summary>
+    private void ReleaseMemory()
+    {
+        if (DateTime.UtcNow - _minimizedAt >= MaxTimeMinimized) SetWindowAway(true);
+
+        var idle = new List<IdleTab<WebViewPageBase>>();
+        foreach (var page in GetPages())
+        {
+            page.ReloadIfPending();
+            if (page.CheckIdle() is { } tab) idle.Add(tab);
+        }
+
+        foreach (var page in TabMemory.TabsToClose(idle, TabMemory.ReadLoad())) page.Unload();
+    }
+
+    private void SetWindowAway(bool away)
+    {
+        foreach (var page in GetPages()) page.SetWindowAway(away);
+    }
+
+    /// <summary>How much the cached files of all tabs take on disk.</summary>
+    internal Task<long> GetCacheSizeAsync()
+    {
+        var paths = GetPages().Select(p => WebViewProfileHelper.GetPath(p.AppId)).ToList();
+        return Task.Run(() => paths.Sum(WebViewCache.Size));
+    }
+
+    internal async Task ClearCacheAsync()
+    {
+        foreach (var page in GetPages()) await page.ClearCacheAsync();
     }
 
     #region Events window load page

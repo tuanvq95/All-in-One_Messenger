@@ -88,6 +88,8 @@ public sealed partial class SettingPage : Page
         InitializeComponent();
 
         Loaded += SettingPage_Loaded;
+        // The page is created with the window: only count the files when somebody looks
+        RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => { if (Visibility == Visibility.Visible) ShowCacheSize(); });
     }
 
     /// <summary>
@@ -284,6 +286,49 @@ public sealed partial class SettingPage : Page
         {
             App.MainWindow?.RemoveCustomServerTab(id);
         });
+    }
+
+    private async void ShowCacheSize()
+    {
+        if (CacheRing.IsActive || App.MainWindow is not { } window) return; // counting or clearing already
+
+        SetCacheBusy(true);
+        CacheText.Text = "Đang tính dung lượng...";
+        try { CacheText.Text = $"Đang dùng {WebViewCache.Describe(await window.GetCacheSizeAsync())}."; }
+        catch (Exception ex) { ShowCacheError(ex); }
+        SetCacheBusy(false);
+    }
+
+    /// <summary>
+    /// Event: Delete the cached files of all sites
+    /// </summary>
+    private async void ClearCache_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.MainWindow is not { } window) return;
+
+        SetCacheBusy(true);
+        CacheText.Text = "Đang dọn...";
+        try
+        {
+            long before = await window.GetCacheSizeAsync();
+            await window.ClearCacheAsync();
+            long after = await window.GetCacheSizeAsync();
+            CacheText.Text = $"Đã dọn {WebViewCache.Describe(Math.Max(0, before - after))}, còn {WebViewCache.Describe(after)}.";
+        }
+        catch (Exception ex) { ShowCacheError(ex); }
+        SetCacheBusy(false);
+    }
+
+    private void SetCacheBusy(bool busy)
+    {
+        CacheRing.IsActive = busy;
+        ClearCacheButton.IsEnabled = !busy;
+    }
+
+    private void ShowCacheError(Exception ex)
+    {
+        AppLogger.Log($"[SettingPage] Cache error: {ex.Message}", ex);
+        CacheText.Text = "Không đọc được thư mục cache.";
     }
 
     /// <summary>
