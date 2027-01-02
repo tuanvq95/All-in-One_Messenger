@@ -531,7 +531,7 @@ public sealed partial class SettingPage : Page
         return tcs.Task;
     }
 
-    #region Connection to computer A
+    #region Connection to the AI server
     private static readonly HttpClient _remoteAiHttp = RemoteAiClient.CreateHttp();
 
     private void LoadRemoteAiConnection()

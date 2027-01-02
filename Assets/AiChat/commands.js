@@ -1,4 +1,4 @@
-// The commands that can be typed in the chat. Other commands come from the sample list on machine A.
+// The commands that can be typed in the chat. Other commands come from the sample list on the AI server.
 
 const SYSTEM_COMMANDS = [
     ['/status', 'Tình trạng cuộc chat'],
@@ -16,7 +16,7 @@ const SYSTEM_COMMANDS = [
     ['/help', 'Giải thích các lệnh'],
 ].map(([name, description]) => ({ name, description }));
 
-// Least free first. Machine A refuses a mode above its own configuration.
+// Least free first. The AI server refuses a mode above its own configuration.
 const MODES = {
     claude: ['plan', 'dontAsk', 'default', 'acceptEdits'],
     codex: ['read-only', 'workspace-write'],

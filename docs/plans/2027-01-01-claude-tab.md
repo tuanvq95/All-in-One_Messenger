@@ -2,7 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Điều khiển Claude Code và Codex trên máy A từ một tab trong All-in-One, và chỉ chèn script thông báo vào web nào được bật.
+**Goal:** Điều khiển Claude Code và Codex trên AI Server từ một tab trong All-in-One, và chỉ chèn script thông báo vào web nào được bật.
+
+**Tên gọi:** *AI Server* là máy chạy agent, Claude và Codex. *Client* trong kế hoạch này là All-in-One. Google Sheet vẫn là một Client dùng độc lập được, xem S13 trong kế hoạch đi kèm.
 
 **Architecture:** Trang chat là HTML đóng gói trong app, chạy trong WebView2 và không có quyền gọi mạng. `RemoteAiService` (C#) giữ mã, gọi Apps Script, quyết định lúc nào cần hỏi và gửi dữ liệu cho trang. Logic thuần tách khỏi WinUI để test được.
 
@@ -19,7 +21,7 @@
 - Tên ban đầu "Claude" và logo Claude; sửa được trong Cài đặt.
 - Chuông tắt: không chèn script thông báo, tự đóng sau 10 phút không dùng. Chuông bật: chèn script, luôn chạy.
 - Phím tắt Alt+số, Alt+F5 chạy ở cả hai trạng thái.
-- Không có việc đang chờ thì máy B không gửi request nào.
+- Không có việc đang chờ thì Client không gửi request nào.
 - Mã bí mật lưu bằng DPAPI, không ghi vào log, không gửi cho trang chat.
 - Thông báo Windows không kèm nội dung tin.
 - File của trang chat đặt trong `Assets\AiChat\`. Bản Release xoá mọi thư mục ngoài `en-US`, `vi`, `Assets` (target `RemoveUnusedLocales*` trong csproj).
@@ -163,12 +165,12 @@ Token_round_trips_and_garbage_returns_null
 - [ ] **Step 1:** `MainWindow` đang nhận ra tab mặc định bằng `server.Name`. Đổi sang `server.Id`, và `RebuildCustomNavItems` phải cập nhật tên, logo của dòng Claude. Test: `Default_servers_are_matched_by_id` cho hàm `CustomServerInfo.IsDefaultServer(string id)` (đổi thành `internal`), gồm ca tên `"Zalo"` nhưng id tự sinh → `false`.
 - [ ] **Step 2:** Thêm dòng Claude vào `defaults` của `SettingPage_Loaded` với `IsEnabled = false`. Thêm `AppIdClaude` vào `exclude` của `CleanupUnusedProfiles`. Dòng Claude có nút sửa, không có nút xoá; hộp thoại sửa ẩn ô URL và có nút "Trả về mặc định".
 - [ ] **Step 3:** Logo lấy từ bộ nhận diện chính thức của Anthropic. Không lấy được thì hỏi người dùng, không tự vẽ.
-- [ ] **Step 4:** Thẻ "Kết nối máy A" trong Cài đặt, chỉ hiện khi dòng Claude đang bật: ô link, `PasswordBox` cho mã, nút "Kiểm tra kết nối" gọi `ViewAsync("", 0)`. Thông báo theo loại lỗi:
+- [ ] **Step 4:** Thẻ "Kết nối AI Server" trong Cài đặt, chỉ hiện khi dòng Claude đang bật: ô link, `PasswordBox` cho mã, nút "Kiểm tra kết nối" gọi `ViewAsync("", 0)`. Thông báo theo loại lỗi:
 
 | Kết quả | Chữ hiển thị |
 |---|---|
-| Thành công, máy A liên lạc dưới 150 giây | Kết nối tốt. Máy A đang online. |
-| Thành công, máy A lâu không liên lạc | Kết nối tốt. Máy A đang offline. |
+| Thành công, AI Server liên lạc dưới 150 giây | Kết nối tốt. AI Server đang online. |
+| Thành công, AI Server lâu không liên lạc | Kết nối tốt. AI Server đang offline. |
 | `Unauthorized` | Sai mã. Lấy lại CLIENT_TOKEN trong Apps Script. |
 | `NotDeployed` | Link không đúng hoặc Web App chưa được deploy. |
 | `Network` | Không kết nối được tới Google. |
@@ -181,7 +183,7 @@ Token_round_trips_and_garbage_returns_null
 
 # S11 — Chat
 
-**Exit:** từ tab Claude tạo được chat mới, gửi, đọc trả lời, đổi cuộc chat, tắt mở app vẫn thấy lại, trên máy A thật.
+**Exit:** từ tab Claude tạo được chat mới, gửi, đọc trả lời, đổi cuộc chat, tắt mở app vẫn thấy lại, trên AI Server thật.
 
 ### Task 11.1: Vòng hỏi và trạng thái
 
@@ -203,7 +205,7 @@ class RemoteAiService {
 }
 ```
 
-`NextDelay`, xét theo thứ tự: không có việc → `null`; không xem tab và tắt thông báo → `null`; có lỗi → `5 × 2^(Errors-1)` giây, tối đa 60; máy A offline → 60; không xem tab → 15; 2 phút không đổi → 10; còn lại → 4.
+`NextDelay`, xét theo thứ tự: không có việc → `null`; không xem tab và tắt thông báo → `null`; có lỗi → `5 × 2^(Errors-1)` giây, tối đa 60; AI Server offline → 60; không xem tab → 15; 2 phút không đổi → 10; còn lại → 4.
 
 `HasActiveWork`: `active` không rỗng, hoặc có session ở `CREATING`, `RUNNING`, `PENDING_APPROVAL`. Online: `server_time - last_contact` dưới 150 giây.
 
@@ -255,10 +257,10 @@ Trước khi viết: dùng skill thiết kế giao diện có sẵn (`impeccable
 
 | Trạng thái | Chữ hiển thị |
 |---|---|
-| Chưa cấu hình | Chưa kết nối máy A. + nút "Mở Cài đặt" |
+| Chưa cấu hình | Chưa kết nối AI Server. + nút "Mở Cài đặt" |
 | Chưa có cuộc chat | Chưa có cuộc chat nào. Tạo cuộc chat đầu tiên. |
-| Đang chờ máy A | Chờ máy A nhận (có thể tới 1 phút) |
-| Máy A offline | Máy A đang offline. Lệnh chờ quá 5 phút sẽ bị từ chối. |
+| Đang chờ AI Server | Chờ AI Server nhận (có thể tới 1 phút) |
+| AI Server offline | AI Server đang offline. Lệnh chờ quá 5 phút sẽ bị từ chối. |
 | Gửi lỗi | Chưa gửi được. + nút "Gửi lại" |
 | Session lỗi hoặc đã đóng | nút "Mở lại" (gửi `/resume`) |
 
@@ -268,7 +270,7 @@ Trước khi viết: dùng skill thiết kế giao diện có sẵn (`impeccable
 ### Task 11.4: Chạy thật (cần bạn)
 
 - [ ] Tạo chat mới, gửi 3 tin liên tiếp, đổi qua lại 2 cuộc chat khi một bên đang chạy, tắt mạng giữa chừng rồi bật lại, đóng app và mở lại. Không mất tin, không trùng tin, không lẫn cuộc chat.
-- [ ] Để tab mở 30 phút không dùng, kiểm tra **Executions** của Apps Script: không có request nào từ máy B.
+- [ ] Để tab mở 30 phút không dùng, kiểm tra **Executions** của Apps Script: không có request nào từ Client.
 
 ---
 
@@ -293,7 +295,7 @@ Trước khi viết: dùng skill thiết kế giao diện có sẵn (`impeccable
 **Interfaces:** `suggest(text, samples) → [{name, description}]`; `modesFor(provider) → string[]`: Claude `plan, dontAsk, default, acceptEdits`; Codex `read-only, workspace-write`.
 
 - [ ] **Step 1:** Test: gõ `/` hiện lệnh hệ thống (trừ `/open`, `/new`) và lệnh mẫu; gõ `/re` lọc còn `/resume`, `/review`; có khoảng trắng sau tên lệnh thì đóng danh sách; văn bản thường chứa `/` ở giữa không mở danh sách.
-- [ ] **Step 2:** FAIL → cài đặt. Nút Model mở ô nhập tên và gửi `/model <tên>`; không liệt kê sẵn tên model. Nút Chế độ gửi `/mode <tên>`, tắt khi đang chạy. Lỗi vượt mức do máy A trả về, hiện nguyên văn.
+- [ ] **Step 2:** FAIL → cài đặt. Nút Model mở ô nhập tên và gửi `/model <tên>`; không liệt kê sẵn tên model. Nút Chế độ gửi `/mode <tên>`, tắt khi đang chạy. Lỗi vượt mức do AI Server trả về, hiện nguyên văn.
 - [ ] **Step 3:** **CHECK** đạt → commit `feat: slash commands, model and mode`.
 
 ### Task 12.3: Thông báo khi không xem tab
@@ -317,7 +319,7 @@ Page_unloaded_still_raises_notices
 ### Task 12.4: Chạy thật, tài liệu (cần bạn)
 
 - [ ] Cập nhật `README.md`: tab Claude, thông báo theo từng web, nơi lưu link và mã.
-- [ ] Chạy bảng nghiệm thu dưới đây với Claude; lặp lại với Codex nếu mạng máy A cho phép.
+- [ ] Chạy bảng nghiệm thu dưới đây với Claude; lặp lại với Codex nếu mạng AI Server cho phép.
 
 ---
 
@@ -326,14 +328,14 @@ Page_unloaded_still_raises_notices
 | # | Thao tác | Kỳ vọng |
 |---|---|---|
 | 1 | Tạo chat, gửi prompt, hỏi tiếp | Trả lời đúng ngữ cảnh |
-| 2 | Yêu cầu tạo file, bấm Đồng ý | File được tạo ở máy A |
+| 2 | Yêu cầu tạo file, bấm Đồng ý | File được tạo ở AI Server |
 | 3 | Yêu cầu chạy lệnh, bấm Từ chối | Lệnh không chạy, AI biết bị từ chối |
 | 4 | Dừng giữa lượt rồi gửi tiếp | Lượt dừng, chat dùng tiếp được |
 | 5 | Hai cuộc chat cùng chờ duyệt | Duyệt đúng cuộc chat, không lẫn |
-| 6 | Tắt máy A, gửi lệnh, bật lại sau 6 phút | Báo quá hạn, không chạy muộn |
+| 6 | Tắt AI Server, gửi lệnh, bật lại sau 6 phút | Báo quá hạn, không chạy muộn |
 | 7 | Khởi động lại agent giữa lượt | Báo bị ngắt, mở lại được |
 | 8 | Lệnh mẫu `/review` | Nội dung được thay đúng |
 | 9 | Đổi tên và logo tab | Menu và thông báo dùng tên mới |
-| 10 | Ẩn tab Claude | Không còn request nào từ máy B |
-| 11 | Không dùng 30 phút | Không có request từ máy B |
+| 10 | Ẩn tab Claude | Không còn request nào từ Client |
+| 11 | Không dùng 30 phút | Không có request từ Client |
 | 12 | Messenger, Zalo, Teams: tắt rồi bật chuông | Tắt không có thông báo; bật có, kể cả người gửi có ảnh đại diện |

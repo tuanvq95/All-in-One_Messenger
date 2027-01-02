@@ -120,7 +120,7 @@ function merge(items, changes, key) {
 
 /** The answer did not count: the request can be answered again. */
 const withFailedAnswer = (state, commandId, error) => Object.fromEntries(Object.entries(state.answers).map(([approvalId, answer]) => (
-    [approvalId, answer.commandId === commandId ? { commandId, error: error || 'Máy A không nhận câu trả lời.' } : answer])));
+    [approvalId, answer.commandId === commandId ? { commandId, error: error || 'AI Server không nhận câu trả lời.' } : answer])));
 
 function applySendResult(state, { commandId, ok, sessionId, status, error }) {
     if (!ok || status === 'FAILED') state = { ...state, answers: withFailedAnswer(state, commandId, error) };
@@ -138,7 +138,7 @@ function updateSending(state, commandId, changes) {
 /** The Web App adds this command in front of the first message of a new chat. */
 export const createsSession = (command) => command.commandId.endsWith('-new');
 
-/** True while the session waits for machine A. */
+/** True while the session waits for the AI server. */
 export function isBusy(state, sessionId = state.sessionId) {
     return state.active.some((a) => a.sessionId === sessionId)
         || state.sessions.some((s) => s.sessionId === sessionId && BUSY_SESSIONS.has(s.status));

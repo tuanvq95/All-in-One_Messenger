@@ -10,8 +10,8 @@ const TIME_TO_READ = 800; // ms before a request that has just appeared can be a
 const PROVIDERS = { claude: 'Claude', codex: 'Codex' };
 const STATUS_TEXT = {
     SENDING: 'Đang gửi...',
-    PENDING: 'Chờ máy A nhận (có thể tới 1 phút)',
-    CLAIMED: 'Máy A đã nhận',
+    PENDING: 'Chờ AI Server nhận (có thể tới 1 phút)',
+    CLAIMED: 'AI Server đã nhận',
     RUNNING: 'Đang chạy...',
 };
 
@@ -221,7 +221,7 @@ function saveModel() {
 
 function saveMode() {
     const mode = $('mode').value;
-    renderChatOptions(); // shows the new mode once machine A has accepted it
+    renderChatOptions(); // shows the new mode once the AI server has accepted it
     if (mode) send(`/mode ${mode}`);
 }
 
@@ -232,7 +232,7 @@ function renderChatOptions() {
     if (!isUsable) return;
 
     const modes = modesFor(session.provider).map((mode) => [mode, mode]);
-    if (!modes.some(([mode]) => mode === session.mode)) modes.unshift([session.mode, session.mode || 'Mặc định của máy A']);
+    if (!modes.some(([mode]) => mode === session.mode)) modes.unshift([session.mode, session.mode || 'Mặc định của AI Server']);
     fillSelect($('mode'), modes, session.mode);
     $('mode').value = session.mode;
     $('mode').disabled = isBusy(state);
@@ -290,7 +290,8 @@ function fillSelect(select, options, selected) {
     const key = JSON.stringify(options);
     if (select.dataset.key === key) return; // it may be open right now
     select.dataset.key = key;
-    select.replaceChildren(...options.map(([value, text]) => new Option(text, value)));
+    for (const option of [...select.options]) option.remove(); // not the button that shows the selected one
+    select.append(...options.map(([value, text]) => new Option(text, value)));
     select.value = selected || (options[0]?.[0] ?? '');
 }
 
@@ -361,8 +362,8 @@ function renderHeader() {
     $('subtitle').textContent = session ? [projectName(session.projectId), providerName(session.provider)].filter(Boolean).join(' · ') : '';
 
     const [className, text] = {
-        ok: ['online', 'Máy A online'],
-        hostOffline: ['offline', 'Máy A offline'],
+        ok: ['online', 'AI Server online'],
+        hostOffline: ['offline', 'AI Server offline'],
         network: ['offline', 'Mất kết nối'],
     }[state.connection.state] ?? ['', ''];
     $('host').className = className;
@@ -374,8 +375,8 @@ function renderBlank() {
     const isWaiting = !state.loaded || (!state.isSessionLoaded && messagesOf(state).length === 0);
     let content = null;
     if (state.configured === false || (!state.loaded && ['notConfigured', 'unauthorized'].includes(state.connection.state))) {
-        content = [element('h2', '', 'Chưa kết nối máy A.'),
-            element('p', '', state.connection.message ?? 'Nhập link Web App và mã máy B trong Cài đặt.'),
+        content = [element('h2', '', 'Chưa kết nối AI Server.'),
+            element('p', '', state.connection.message ?? 'Nhập link Web App và mã CLIENT_TOKEN trong Cài đặt.'),
             button('Mở Cài đặt', openSettings, 'primary')];
     } else if (isWaiting && state.connection.state === 'network') {
         content = [element('h2', '', 'Chưa tải được cuộc chat.'), element('p', '', state.connection.message ?? ''), button('Thử lại', refresh, 'primary')];
@@ -384,7 +385,7 @@ function renderBlank() {
     } else if (!state.sessionId && messagesOf(state).length === 0) {
         content = state.projects.length > 0
             ? [element('h2', '', 'Hôm nay làm gì?'), element('p', '', 'Chọn dự án và trợ lý ở ô bên dưới rồi nhắn tin đầu tiên.')]
-            : [element('h2', '', 'Chưa có dự án nào.'), element('p', '', 'Thêm dự án vào config.yaml ở máy A rồi khởi động lại agent.')];
+            : [element('h2', '', 'Chưa có dự án nào.'), element('p', '', 'Thêm dự án vào config.yaml ở AI Server rồi khởi động lại agent.')];
     }
 
     const key = content?.map((n) => n.textContent).join('|') ?? '';
@@ -465,7 +466,7 @@ function renderApproval() {
         $('approval-detail').textContent = approval.detail;
         $('approval-detail').scrollTop = 0;
     }
-    $('approval-status').textContent = approval.locked ? 'Đã gửi, chờ máy A xử lý.' : approval.error;
+    $('approval-status').textContent = approval.locked ? 'Đã gửi, chờ AI Server xử lý.' : approval.error;
     $('approval-status').className = approval.locked ? '' : 'problem';
     $('approve').disabled = approval.locked || isApprovalNew;
     $('deny').disabled = approval.locked || isApprovalNew;
@@ -479,7 +480,7 @@ function renderNotice() {
     if (!state.configured || !state.loaded) {
         content = null; // the middle of the page already says it
     } else if (['unauthorized', 'notConfigured'].includes(state.connection.state)) {
-        content = [state.connection.message ?? 'Chưa kết nối máy A.', button('Mở Cài đặt', openSettings)];
+        content = [state.connection.message ?? 'Chưa kết nối AI Server.', button('Mở Cài đặt', openSettings)];
     } else if (state.connection.state === 'network') {
         content = [state.connection.message ?? 'Không kết nối được tới Google.', button('Thử lại', refresh)];
     } else if (state.sessionId && couldNotBeCreated()) {
@@ -487,7 +488,7 @@ function renderNotice() {
     } else if (session && ['CLOSED', 'ERROR'].includes(session.status) && !isBusySending()) {
         content = [session.status === 'CLOSED' ? 'Cuộc chat đã đóng.' : 'Cuộc chat bị ngắt.', button('Mở lại', () => send('/resume'))];
     } else if (state.connection.state === 'hostOffline') {
-        content = ['Máy A đang offline. Lệnh chờ quá 5 phút sẽ bị từ chối.'];
+        content = ['AI Server đang offline. Lệnh chờ quá 5 phút sẽ bị từ chối.'];
     }
 
     const key = content?.map((c) => (typeof c === 'string' ? c : c.textContent)).join('|') ?? '';

@@ -226,7 +226,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- ── Connection to computer A, only while the Claude tab is on ── -->
+                <!-- ── Connection to the AI server, only while the Claude tab is on ── -->
                 <Border x:Name="RemoteAiCard"
                         Visibility="Collapsed"
                         Padding="20 16"
@@ -236,16 +236,9 @@
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                     <StackPanel Spacing="12">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="Kết nối máy A"
-                                       FontSize="15"
-                                       FontWeight="SemiBold"/>
-                            <TextBlock Text="Dùng cho tab Claude. Lấy link Web App và CLIENT_TOKEN trong Apps Script. Mã được mã hóa và chỉ dùng được trên máy này."
-                                       FontSize="13"
-                                       Padding="12 0"
-                                       TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
+                        <TextBlock Text="Kết nối AI Server"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"/>
 
                         <TextBox x:Name="RemoteAiUrlBox"
                                  Margin="12 0"

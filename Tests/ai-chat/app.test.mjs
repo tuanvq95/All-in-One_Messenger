@@ -68,7 +68,7 @@ test('without a connection the page offers the settings and asks for nothing', a
     assert.deepEqual(webview.posts, [{ type: 'ready' }]);
     page.receive({ ...config, configured: false });
 
-    assert.match(page.$('blank').textContent, /Chưa kết nối máy A\./);
+    assert.match(page.$('blank').textContent, /Chưa kết nối AI Server\./);
     assert.equal(page.$('composer').hidden, true);
     page.click(page.button('Mở Cài đặt'));
     assert.deepEqual(webview.posts, [{ type: 'ready' }, { type: 'openSettings' }]);
@@ -253,13 +253,13 @@ test('a message that was on its way when the page closed can be sent again', asy
 
 test('each state has its own text', async () => {
     const page = await openChat('a', { commands: [command('c', 'hỏi', 'PENDING')], active: [{ commandId: 'c', sessionId: 'a', status: 'PENDING' }] });
-    assert.match(page.$('messages').textContent, /Chờ máy A nhận \(có thể tới 1 phút\)/);
-    assert.equal(page.$('host').textContent, 'Máy A online');
+    assert.match(page.$('messages').textContent, /Chờ AI Server nhận \(có thể tới 1 phút\)/);
+    assert.equal(page.$('host').textContent, 'AI Server online');
 
     page.receive(connection('hostOffline'));
-    assert.equal(page.$('notice').textContent, 'Máy A đang offline. Lệnh chờ quá 5 phút sẽ bị từ chối.');
-    page.receive(connection('unauthorized', 'Sai mã máy B.'));
-    assert.match(page.$('notice').textContent, /Sai mã máy B\.Mở Cài đặt/);
+    assert.equal(page.$('notice').textContent, 'AI Server đang offline. Lệnh chờ quá 5 phút sẽ bị từ chối.');
+    page.receive(connection('unauthorized', 'Sai mã Client.'));
+    assert.match(page.$('notice').textContent, /Sai mã Client\.Mở Cài đặt/);
 });
 
 for (const status of ['CLOSED', 'ERROR']) {
@@ -501,15 +501,15 @@ test('the mode shows what is set and can be changed while nothing runs', async (
     mode.value = 'workspace-write';
     mode.dispatchEvent(new page.window.Event('change'));
     assert.deepEqual(page.posts('send').map((p) => p.text), ['/mode workspace-write']);
-    assert.equal(mode.value, 'read-only', 'machine A may refuse');
+    assert.equal(mode.value, 'read-only', 'the AI server may refuse');
 
     page.receive(view('b', { sessions: [session('b', { provider: 'codex', mode: 'read-only', status: 'RUNNING' })] }));
     assert.equal(mode.disabled, true);
 });
 
-test('a mode that is not known yet is shown as the default of machine A', async () => {
+test('a mode that is not known yet is shown as the default of the AI server', async () => {
     const page = await openChat('a');
-    assert.equal(page.$('mode').selectedOptions[0].textContent, 'Mặc định của máy A');
+    assert.equal(page.$('mode').selectedOptions[0].textContent, 'Mặc định của AI Server');
     page.click(page.$('new-chat'));
     assert.equal(page.$('chat-options').hidden, true);
 });

@@ -23,7 +23,7 @@
         <aside id="sidebar" aria-label="Danh sách cuộc chat">
             <button type="button" id="new-chat" class="row-button"><svg class="icon"><use href="#i-plus"/></svg>Cuộc chat mới<span id="new-chat-unsent" hidden>chưa gửi</span></button>
             <label class="visually-hidden" for="project-filter">Lọc theo dự án</label>
-            <select id="project-filter"></select>
+            <select id="project-filter"><button><selectedcontent></selectedcontent></button></select>
             <nav id="sessions" aria-label="Cuộc chat"></nav>
             <button type="button" id="toggle-closed" class="quiet" hidden></button>
         </aside>
@@ -45,7 +45,7 @@
             <footer>
                 <button type="button" id="to-bottom" class="icon-button" aria-label="Xuống cuối" title="Xuống cuối" hidden><svg class="icon"><use href="#i-down"/></svg></button>
                 <section id="approval" aria-labelledby="approval-title" hidden>
-                    <h2 id="approval-title">Máy A xin bạn duyệt</h2>
+                    <h2 id="approval-title">AI Server xin bạn duyệt</h2>
                     <pre id="approval-detail" tabindex="0"></pre>
                     <div id="approval-bar">
                         <p id="approval-status" role="status"></p>
@@ -60,7 +60,7 @@
                     <textarea id="input" rows="1" spellcheck="false" placeholder="Nhắn tin, hoặc gõ / để chọn lệnh" role="combobox" aria-autocomplete="list" aria-controls="suggestions" aria-expanded="false"></textarea>
                     <div id="composer-bar">
                         <div id="new-chat-options" hidden>
-                            <label>Dự án <select id="new-project"></select></label>
+                            <label>Dự án <select id="new-project"><button><selectedcontent></selectedcontent></button></select></label>
                             <label>Trợ lý <select id="new-provider"><option value="claude">Claude</option><option value="codex">Codex</option></select></label>
                         </div>
                         <div id="chat-options" hidden>

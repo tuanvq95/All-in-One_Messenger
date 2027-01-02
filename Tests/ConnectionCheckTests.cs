@@ -26,8 +26,8 @@ public class ConnectionCheckTests
         $$"""{"success":true,"unchanged":true,"rev":0,"last_contact":"{{contact}}","server_time":"2027-01-01T10:10:00Z"}""";
 
     [Theory]
-    [InlineData("2027-01-01T10:09:00Z", ConnectionLevel.Good, "Kết nối tốt. Máy A đang online.")]
-    [InlineData("2027-01-01T10:00:00Z", ConnectionLevel.Warning, "Kết nối tốt. Máy A đang offline.")]
+    [InlineData("2027-01-01T10:09:00Z", ConnectionLevel.Good, "Kết nối tốt. AI Server đang online.")]
+    [InlineData("2027-01-01T10:00:00Z", ConnectionLevel.Warning, "Kết nối tốt. AI Server đang offline.")]
     public Task A_working_link_says_whether_machine_A_is_online(string contact, ConnectionLevel level, string text) =>
         Expect(() => Online(contact), level, text);
 

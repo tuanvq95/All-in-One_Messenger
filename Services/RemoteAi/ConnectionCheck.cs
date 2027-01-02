@@ -25,8 +25,8 @@ public static class ConnectionCheck
         {
             var view = await new RemoteAiClient(http, url, token.Trim()).ViewAsync("", 0, ct);
             return view.IsHostOnline
-                ? new(ConnectionLevel.Good, "Kết nối tốt. Máy A đang online.")
-                : new(ConnectionLevel.Warning, "Kết nối tốt. Máy A đang offline.");
+                ? new(ConnectionLevel.Good, "Kết nối tốt. AI Server đang online.")
+                : new(ConnectionLevel.Warning, "Kết nối tốt. AI Server đang offline.");
         }
         catch (RemoteAiException ex)
         {

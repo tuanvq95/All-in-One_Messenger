@@ -22,7 +22,7 @@ test('the list closes after the name, and never opens inside ordinary text', () 
     for (const text of ['/re ', '/review sửa giúp', '/model\n', 'và/hoặc', 'xem src/app.js', '', ' /re', 'a\n/re']) assert.deepEqual(names(text), [], text);
 });
 
-test('modes of each provider, without the ones machine A never allows', () => {
+test('modes of each provider, without the ones the AI server never allows', () => {
     assert.deepEqual(modesFor('claude'), ['plan', 'dontAsk', 'default', 'acceptEdits']);
     assert.deepEqual(modesFor('codex'), ['read-only', 'workspace-write']);
     assert.deepEqual(modesFor('other'), []);
